@@ -60,7 +60,9 @@ jobs:
           script: |
             echo ">> [DEPLOY] Serverda Avto Diller Backend avtomatik yangilanishi boshlandi..."
             cd ${{ secrets.PROJECT_PATH }}
-            git pull origin main
+            git fetch origin
+            git checkout ${{ github.ref_name }}
+            git pull origin ${{ github.ref_name }}
             pnpm install --frozen-lockfile
             pnpm run prisma:generate
             pnpm run prisma:deploy
