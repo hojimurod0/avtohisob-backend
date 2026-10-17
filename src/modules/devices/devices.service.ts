@@ -9,20 +9,20 @@ export class DevicesService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async registerDevice(userId: number, dto: RegisterDeviceDto) {
+  async registerDevice(dealershipId: number, dto: RegisterDeviceDto) {
     const platform =
       dto.platform === 'ios' ? DevicePlatform.IOS : DevicePlatform.ANDROID;
 
     const device = await this.prisma.deviceToken.upsert({
       where: { token: dto.token },
       update: {
-        userId,
+        dealershipId,
         platform,
         appVersion: dto.app_version || null,
         lastSeenAt: new Date(),
       },
       create: {
-        userId,
+        dealershipId,
         token: dto.token,
         platform,
         appVersion: dto.app_version || null,
@@ -30,7 +30,9 @@ export class DevicesService {
       },
     });
 
-    this.logger.log(`Device registered: user ${userId}, platform: ${platform}`);
+    this.logger.log(
+      `Device registered: dealership ${dealershipId}, platform: ${platform}`,
+    );
     return {
       registered: true,
       token: device.token,
@@ -47,18 +49,9 @@ export class DevicesService {
     };
   }
 
-  async getDealershipTokens(
-    dealershipId: number,
-    excludeUserId?: number,
-  ): Promise<string[]> {
+  async getDealershipTokens(dealershipId: number): Promise<string[]> {
     const tokens = await this.prisma.deviceToken.findMany({
-      where: {
-        user: {
-          dealershipId,
-          isActive: true,
-          ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
-        },
-      },
+      where: { dealershipId },
       select: { token: true },
     });
 
@@ -66,18 +59,7 @@ export class DevicesService {
   }
 
   async getOwnerTokens(dealershipId: number): Promise<string[]> {
-    const tokens = await this.prisma.deviceToken.findMany({
-      where: {
-        user: {
-          dealershipId,
-          isActive: true,
-          role: 'OWNER',
-        },
-      },
-      select: { token: true },
-    });
-
-    return tokens.map((t) => t.token);
+    return this.getDealershipTokens(dealershipId);
   }
 
   async removeInvalidTokens(tokens: string[]) {

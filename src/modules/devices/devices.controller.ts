@@ -13,7 +13,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { DevicesService } from './devices.service.js';
 import { RegisterDeviceDto } from './dto/register-device.dto.js';
@@ -32,10 +32,10 @@ export class DevicesController {
   })
   @ApiResponse({ status: 201, description: 'Token saqlandi' })
   async register(
-    @CurrentUser('id') userId: number,
+    @CurrentDealershipId() dealershipId: number,
     @Body() dto: RegisterDeviceDto,
   ) {
-    return this.devicesService.registerDevice(userId, dto);
+    return this.devicesService.registerDevice(dealershipId, dto);
   }
 
   @Delete(':token')

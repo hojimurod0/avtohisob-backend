@@ -8,7 +8,7 @@ datasource db {
 
 enum Role {
   OWNER
-  MANAGER
+  ADMIN
 }
 
 enum CarStatus {
@@ -45,17 +45,24 @@ enum DevicePlatform {
 }
 
 model Dealership {
-  id                       Int      @id @default(autoincrement())
-  name                     String   @db.VarChar(120)
-  accountantPhone          String?  @map("accountant_phone") @db.VarChar(13)
-  accountantTelegramChatId String?  @map("accountant_telegram_chat_id") @db.VarChar(40)
-  reminderEnabled          Boolean  @default(true) @map("reminder_enabled")
-  reminderTime             String   @default("09:00") @map("reminder_time") @db.VarChar(5)
-  receiptCounter           Int      @default(0) @map("receipt_counter")
-  createdAt                DateTime @default(now()) @map("created_at")
-  updatedAt                DateTime @updatedAt @map("updated_at")
+  id                       Int       @id @default(autoincrement())
+  name                     String    @db.VarChar(120)
+  phone                    String    @unique @db.VarChar(13)
+  passwordHash             String    @map("password_hash") @db.VarChar(255)
+  role                     Role      @default(OWNER)
+  isActive                 Boolean   @default(true) @map("is_active")
+  failedAttempts           Int       @default(0) @map("failed_attempts")
+  lockedUntil              DateTime? @map("locked_until")
+  accountantPhone          String?   @map("accountant_phone") @db.VarChar(13)
+  accountantTelegramChatId String?   @map("accountant_telegram_chat_id") @db.VarChar(40)
+  reminderEnabled          Boolean   @default(true) @map("reminder_enabled")
+  reminderTime             String    @default("09:00") @map("reminder_time") @db.VarChar(5)
+  receiptCounter           Int       @default(0) @map("receipt_counter")
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
 
-  users         User[]
+  refreshTokens RefreshToken[]
+  deviceTokens  DeviceToken[]
   cars          Car[]
   carExpenses   CarExpense[]
   sales         Sale[]
@@ -66,41 +73,17 @@ model Dealership {
   @@map("dealerships")
 }
 
-model User {
-  id             Int       @id @default(autoincrement())
-  dealershipId   Int       @map("dealership_id")
-  name           String    @db.VarChar(80)
-  phone          String    @unique @db.VarChar(13)
-  passwordHash   String    @map("password_hash") @db.VarChar(255)
-  role           Role      @default(OWNER)
-  isActive       Boolean   @default(true) @map("is_active")
-  failedAttempts Int       @default(0) @map("failed_attempts")
-  lockedUntil    DateTime? @map("locked_until")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
+model RefreshToken {
+  id           Int       @id @default(autoincrement())
+  dealershipId Int       @map("dealership_id")
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(255)
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
 
-  dealership      Dealership     @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
-  refreshTokens   RefreshToken[]
-  deviceTokens    DeviceToken[]
-  createdSales    Sale[]         @relation("SaleCreatedBy")
-  createdPayments Payment[]      @relation("PaymentCreatedBy")
-  voidedPayments  Payment[]      @relation("PaymentVoidedBy")
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
 
   @@index([dealershipId])
-  @@map("users")
-}
-
-model RefreshToken {
-  id        Int       @id @default(autoincrement())
-  userId    Int       @map("user_id")
-  tokenHash String    @unique @map("token_hash") @db.VarChar(255)
-  expiresAt DateTime  @map("expires_at")
-  revokedAt DateTime? @map("revoked_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
   @@map("refresh_tokens")
 }
 
@@ -173,14 +156,12 @@ model Sale {
   promiseDate       DateTime?  @map("promise_date") @db.Date
   promiseNote       String     @default("") @map("promise_note") @db.Text
   status            SaleStatus @default(ACTIVE)
-  createdBy         Int        @map("created_by")
   cancelledAt       DateTime?  @map("cancelled_at")
   createdAt         DateTime   @default(now()) @map("created_at")
   updatedAt         DateTime   @updatedAt @map("updated_at")
 
   dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
   car        Car        @relation(fields: [carId], references: [id], onDelete: Restrict)
-  creator    User       @relation("SaleCreatedBy", fields: [createdBy], references: [id])
   payments   Payment[]
 
   @@index([dealershipId])
@@ -205,14 +186,10 @@ model Payment {
   isVoided       Boolean       @default(false) @map("is_voided")
   voidReason     String        @default("") @map("void_reason") @db.Text
   voidedAt       DateTime?     @map("voided_at")
-  voidedBy       Int?          @map("voided_by")
-  createdBy      Int           @map("created_by")
   createdAt      DateTime      @default(now()) @map("created_at")
 
   dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
   sale       Sale       @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  creator    User       @relation("PaymentCreatedBy", fields: [createdBy], references: [id])
-  voider     User?      @relation("PaymentVoidedBy", fields: [voidedBy], references: [id])
 
   @@index([dealershipId])
   @@index([saleId])
@@ -222,24 +199,23 @@ model Payment {
 }
 
 model DeviceToken {
-  id         Int            @id @default(autoincrement())
-  userId     Int            @map("user_id")
-  token      String         @unique @db.VarChar(255)
-  platform   DevicePlatform @default(ANDROID)
-  appVersion String?        @map("app_version") @db.VarChar(40)
-  lastSeenAt DateTime       @default(now()) @map("last_seen_at")
-  createdAt  DateTime       @default(now()) @map("created_at")
+  id           Int            @id @default(autoincrement())
+  dealershipId Int            @map("dealership_id")
+  token        String         @unique @db.VarChar(255)
+  platform     DevicePlatform @default(ANDROID)
+  appVersion   String?        @map("app_version") @db.VarChar(40)
+  lastSeenAt   DateTime       @default(now()) @map("last_seen_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([dealershipId])
   @@map("device_tokens")
 }
 
 model Notification {
   id           Int       @id @default(autoincrement())
   dealershipId Int       @map("dealership_id")
-  userId       Int?      @map("user_id")
   type         String    @db.VarChar(40)
   title        String    @db.VarChar(200)
   body         String    @db.Text
@@ -258,7 +234,6 @@ model Notification {
 model AuditLog {
   id           Int      @id @default(autoincrement())
   dealershipId Int      @map("dealership_id")
-  userId       Int?     @map("user_id")
   action       String   @db.VarChar(80)
   entity       String   @db.VarChar(80)
   entityId     Int?     @map("entity_id")

@@ -32,11 +32,11 @@ export class AuthService {
 
   /**
    * 3.3. POST /auth/register
-   * Yangi diler + owner yaratish
+   * Yangi diler yaratish
    */
   async register(dto: RegisterDto) {
     const phone = normalizePhone(dto.phone);
-    const existing = await this.prisma.user.findUnique({
+    const existing = await this.prisma.dealership.findUnique({
       where: { phone },
     });
 
@@ -48,52 +48,43 @@ export class AuthService {
     }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
+    const dealershipName = dto.dealership_name || dto.name;
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      const dealership = await tx.dealership.create({
-        data: {
-          name: dto.dealership_name,
-        },
-      });
-
-      const user = await tx.user.create({
-        data: {
-          dealershipId: dealership.id,
-          name: dto.name,
-          phone,
-          passwordHash,
-          role: 'OWNER' as any,
-          isActive: true,
-        },
-      });
-
-      return { dealership, user };
+    const dealership = await this.prisma.dealership.create({
+      data: {
+        name: dealershipName,
+        phone,
+        passwordHash,
+        role: 'OWNER',
+        isActive: true,
+      },
     });
 
     const tokens = await this.tokenService.generateTokens({
-      sub: result.user.id,
-      phone: result.user.phone,
+      sub: dealership.id,
+      phone: dealership.phone,
       role: 'owner',
-      dealership_id: result.dealership.id,
+      dealership_id: dealership.id,
     });
 
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     await this.prisma.refreshToken.create({
       data: {
-        userId: result.user.id,
+        dealershipId: dealership.id,
         tokenHash: this.hashToken(tokens.refresh_token),
         expiresAt,
       },
     });
 
     return {
-      id: result.user.id,
-      name: result.user.name,
-      phone: result.user.phone,
+      id: dealership.id,
+      name: dealership.name,
+      phone: dealership.phone,
       role: 'owner',
-      dealership_id: result.dealership.id,
-      dealership_name: result.dealership.name,
+      dealership_id: dealership.id,
+      dealership_name: dealership.name,
       token: tokens.access_token,
+      access_token: tokens.access_token,
       refresh_token: tokens.refresh_token,
       expires_in: tokens.expires_in,
     };
@@ -105,15 +96,14 @@ export class AuthService {
    */
   async login(dto: LoginDto) {
     const phone = normalizePhone(dto.phone);
-    const user = await this.prisma.user.findUnique({
+    const dealership = await this.prisma.dealership.findUnique({
       where: { phone },
-      include: { dealership: true },
     });
 
     // Check brute force lockout
-    if (user?.lockedUntil && new Date() < user.lockedUntil) {
+    if (dealership?.lockedUntil && new Date() < dealership.lockedUntil) {
       const remainingMinutes = Math.ceil(
-        (user.lockedUntil.getTime() - Date.now()) / (60 * 1000),
+        (dealership.lockedUntil.getTime() - Date.now()) / (60 * 1000),
       );
 
       throw new HttpException(
@@ -125,22 +115,22 @@ export class AuthService {
       );
     }
 
-    if (!user || !user.isActive) {
+    if (!dealership || !dealership.isActive) {
       throw new UnauthorizedException({
         code: 'INVALID_CREDENTIALS',
         message: 'Telefon yoki parol notoʻgʻri',
       });
     }
 
-    const isMatch = await bcrypt.compare(dto.password, user.passwordHash);
+    const isMatch = await bcrypt.compare(dto.password, dealership.passwordHash);
 
     if (!isMatch) {
-      const newAttempts = user.failedAttempts + 1;
+      const newAttempts = dealership.failedAttempts + 1;
       const lockedUntil =
         newAttempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
 
-      await this.prisma.user.update({
-        where: { id: user.id },
+      await this.prisma.dealership.update({
+        where: { id: dealership.id },
         data: {
           failedAttempts: newAttempts,
           lockedUntil,
@@ -165,9 +155,9 @@ export class AuthService {
     }
 
     // Reset failed attempts on success
-    if (user.failedAttempts > 0 || user.lockedUntil) {
-      await this.prisma.user.update({
-        where: { id: user.id },
+    if (dealership.failedAttempts > 0 || dealership.lockedUntil) {
+      await this.prisma.dealership.update({
+        where: { id: dealership.id },
         data: {
           failedAttempts: 0,
           lockedUntil: null,
@@ -175,32 +165,32 @@ export class AuthService {
       });
     }
 
-    const roleLower = String(user.role).toLowerCase();
+    const roleLower = String(dealership.role).toLowerCase();
 
     const tokens = await this.tokenService.generateTokens({
-      sub: user.id,
-      phone: user.phone,
+      sub: dealership.id,
+      phone: dealership.phone,
       role: roleLower,
-      dealership_id: user.dealershipId,
+      dealership_id: dealership.id,
     });
 
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     await this.prisma.refreshToken.create({
       data: {
-        userId: user.id,
+        dealershipId: dealership.id,
         tokenHash: this.hashToken(tokens.refresh_token),
         expiresAt,
       },
     });
 
     return {
-      id: user.id,
-      name: user.name,
-      phone: user.phone,
+      id: dealership.id,
+      name: dealership.name,
+      phone: dealership.phone,
       role: roleLower,
-      dealership_id: user.dealershipId,
-      dealership_name: user.dealership.name,
-      token: tokens.access_token,
+      dealership_id: dealership.id,
+      dealership_name: dealership.name,
+      access_token: tokens.access_token,
       refresh_token: tokens.refresh_token,
       expires_in: tokens.expires_in,
     };
@@ -217,14 +207,14 @@ export class AuthService {
       const tokenHash = this.hashToken(dto.refresh_token);
       const stored = await this.prisma.refreshToken.findUnique({
         where: { tokenHash },
-        include: { user: { include: { dealership: true } } },
+        include: { dealership: true },
       });
 
       if (
         !stored ||
         stored.revokedAt ||
         new Date() > stored.expiresAt ||
-        !stored.user.isActive
+        !stored.dealership.isActive
       ) {
         throw new UnauthorizedException({
           code: 'TOKEN_EXPIRED',
@@ -238,25 +228,25 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
 
-      const roleLower = String(stored.user.role).toLowerCase();
+      const roleLower = String(stored.dealership.role).toLowerCase();
       const tokens = await this.tokenService.generateTokens({
-        sub: stored.user.id,
-        phone: stored.user.phone,
+        sub: stored.dealership.id,
+        phone: stored.dealership.phone,
         role: roleLower,
-        dealership_id: stored.user.dealershipId,
+        dealership_id: stored.dealership.id,
       });
 
       const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
       await this.prisma.refreshToken.create({
         data: {
-          userId: stored.user.id,
+          dealershipId: stored.dealership.id,
           tokenHash: this.hashToken(tokens.refresh_token),
           expiresAt,
         },
       });
 
       return {
-        token: tokens.access_token,
+        access_token: tokens.access_token,
         refresh_token: tokens.refresh_token,
         expires_in: tokens.expires_in,
       };
@@ -271,40 +261,43 @@ export class AuthService {
 
   /**
    * 3.3. GET /auth/me
-   * Joriy foydalanuvchi ma'lumotlari
+   * Joriy diler ma'lumotlari
    */
-  async getMe(userId: number) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: { dealership: true },
+  async getMe(dealershipId: number) {
+    const dealership = await this.prisma.dealership.findUnique({
+      where: { id: dealershipId },
     });
 
-    if (!user) {
+    if (!dealership) {
       throw new NotFoundException({
-        code: 'USER_NOT_FOUND',
-        message: 'Foydalanuvchi topilmadi',
+        code: 'DEALERSHIP_NOT_FOUND',
+        message: 'Dilerlik maʼlumotlari topilmadi',
       });
     }
 
     return {
-      id: user.id,
-      name: user.name,
-      phone: user.phone,
-      role: String(user.role).toLowerCase(),
-      dealership_id: user.dealershipId,
-      dealership_name: user.dealership.name,
+      id: dealership.id,
+      name: dealership.name,
+      phone: dealership.phone,
+      role: String(dealership.role).toLowerCase(),
+      dealership_id: dealership.id,
+      dealership_name: dealership.name,
     };
   }
 
   /**
    * 3.3. POST /auth/logout
    */
-  async logout(userId: number, refreshToken?: string, deviceToken?: string) {
+  async logout(
+    dealershipId: number,
+    refreshToken?: string,
+    deviceToken?: string,
+  ) {
     if (refreshToken) {
       const tokenHash = this.hashToken(refreshToken);
       await this.prisma.refreshToken
         .updateMany({
-          where: { userId, tokenHash },
+          where: { dealershipId, tokenHash },
           data: { revokedAt: new Date() },
         })
         .catch(() => null);
@@ -325,19 +318,22 @@ export class AuthService {
    * 3.3. PUT /auth/password
    * 4 xonali PIN ni o'zgartirish
    */
-  async changePassword(userId: number, dto: ChangePasswordDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+  async changePassword(dealershipId: number, dto: ChangePasswordDto) {
+    const dealership = await this.prisma.dealership.findUnique({
+      where: { id: dealershipId },
     });
 
-    if (!user) {
+    if (!dealership) {
       throw new NotFoundException({
-        code: 'USER_NOT_FOUND',
-        message: 'Foydalanuvchi topilmadi',
+        code: 'DEALERSHIP_NOT_FOUND',
+        message: 'Dilerlik topilmadi',
       });
     }
 
-    const isMatch = await bcrypt.compare(dto.old_password, user.passwordHash);
+    const isMatch = await bcrypt.compare(
+      dto.old_password,
+      dealership.passwordHash,
+    );
     if (!isMatch) {
       throw new UnauthorizedException({
         code: 'INVALID_CREDENTIALS',
@@ -346,8 +342,8 @@ export class AuthService {
     }
 
     const newHash = await bcrypt.hash(dto.new_password, 10);
-    await this.prisma.user.update({
-      where: { id: userId },
+    await this.prisma.dealership.update({
+      where: { id: dealershipId },
       data: { passwordHash: newHash },
     });
 

@@ -9,7 +9,7 @@ import { ReportsService } from './reports.service.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 
-@ApiTags('Reports (Kassa & Hisobotlar)')
+@ApiTags('Reports (kassa & hisobotlar)')
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 @Controller('reports')

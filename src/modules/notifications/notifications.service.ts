@@ -50,7 +50,6 @@ export class NotificationsService {
       data: items.map((n) => ({
         id: n.id,
         dealership_id: n.dealershipId,
-        user_id: n.userId,
         type: n.type,
         title: n.title,
         body: n.body,
@@ -101,6 +100,7 @@ export class NotificationsService {
   async handleDailyReminders() {
     try {
       const { hours, minutes } = getTashkentTime();
+
       const today = getTashkentToday();
       const currentTotalMinutes = hours * 60 + minutes;
 
@@ -269,6 +269,7 @@ export class NotificationsService {
     const existing = await this.prisma.notification.findUnique({
       where: { dedupeKey },
     });
+
     if (existing) return;
 
     const overdueList = salesData
@@ -307,6 +308,7 @@ export class NotificationsService {
         (acc, item) => acc + item.amount,
         0,
       );
+
       lines.push(`Jami ${formatMoney(totalOverdue)}`);
       body = lines.join('\n');
     }
@@ -334,7 +336,7 @@ export class NotificationsService {
     data: Record<string, string>,
     dedupeKey?: string,
   ) {
-    // 1. Get tokens for all active dealership users
+    // 1. Get tokens for all active dealership devices
     const tokens = await this.devicesService.getDealershipTokens(dealershipId);
 
     // 2. Send push if any devices are registered
@@ -345,6 +347,7 @@ export class NotificationsService {
         body,
         data,
       );
+
       if (invalidTokens.length > 0) {
         await this.devicesService.removeInvalidTokens(invalidTokens);
       }

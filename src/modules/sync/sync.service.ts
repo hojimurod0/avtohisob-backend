@@ -15,7 +15,6 @@ export class SyncService {
 
   async importLocalData(
     dealershipId: number,
-    userId: number,
     dto: SyncImportDto,
   ) {
     this.logger.log(
@@ -161,7 +160,6 @@ export class SyncService {
                 promiseDate,
                 promiseNote,
                 note,
-                createdBy: userId,
               },
             });
 
@@ -216,7 +214,6 @@ export class SyncService {
                 isVoided,
                 voidReason,
                 voidedAt,
-                createdBy: userId,
               },
             });
 
@@ -228,7 +225,6 @@ export class SyncService {
         await tx.auditLog.create({
           data: {
             dealershipId,
-            userId,
             action: 'sync.import_map',
             entity: 'sync',
             payload: savedMap,

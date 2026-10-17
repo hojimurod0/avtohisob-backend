@@ -23,9 +23,8 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 
-@ApiTags('Payments (Toʻlovlar & Kvitansiyalar)')
+@ApiTags('Payments (toʻlovlar & kvitansiyalar)')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 @Controller()
@@ -61,13 +60,11 @@ export class PaymentsController {
   @ApiOperation({ summary: 'Toʻlov qabul qilish' })
   async createPayment(
     @CurrentDealershipId() dealershipId: number,
-    @CurrentUser('id') userId: number,
     @Param('id', ParseIntPipe) saleId: number,
     @Body() dto: CreatePaymentDto,
   ) {
     return this.paymentsService.createPayment(
       dealershipId,
-      userId,
       saleId,
       dto,
     );
@@ -79,13 +76,11 @@ export class PaymentsController {
   @ApiOperation({ summary: 'Toʻlovni bekor qilish (Faqat owner)' })
   async voidPayment(
     @CurrentDealershipId() dealershipId: number,
-    @CurrentUser('id') userId: number,
     @Param('id', ParseIntPipe) paymentId: number,
     @Body() dto: VoidPaymentDto,
   ) {
     return this.paymentsService.voidPayment(
       dealershipId,
-      userId,
       paymentId,
       dto,
     );

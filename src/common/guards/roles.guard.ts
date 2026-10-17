@@ -31,7 +31,9 @@ export class RolesGuard implements CanActivate {
     }
 
     const userRoleStr = String(user.role).toUpperCase();
-    const hasRole = requiredRoles.includes(userRoleStr);
+    const hasRole = requiredRoles
+      .map((r) => r.toUpperCase())
+      .includes(userRoleStr);
 
     if (!hasRole) {
       throw new ForbiddenException({

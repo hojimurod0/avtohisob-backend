@@ -20,10 +20,10 @@ import { LoginDto } from './dto/login.dto.js';
 import { RefreshDto } from './dto/refresh.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { Public } from '../../common/decorators/public.decorator.js';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 
-@ApiTags('Auth (Autentifikatsiya)')
+@ApiTags('Auth (autentifikatsiya)')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -76,10 +76,10 @@ export class AuthController {
   @ApiBearerAuth('JWT-auth')
   @Get('me')
   @ApiOperation({
-    summary: 'Joriy foydalanuvchi maʼlumotlari',
+    summary: 'Joriy diler maʼlumotlari',
   })
-  async getMe(@CurrentUser('id') userId: number) {
-    return this.authService.getMe(userId);
+  async getMe(@CurrentDealershipId() dealershipId: number) {
+    return this.authService.getMe(dealershipId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -90,11 +90,11 @@ export class AuthController {
     summary: 'Tizimdan chiqish',
   })
   async logout(
-    @CurrentUser('id') userId: number,
+    @CurrentDealershipId() dealershipId: number,
     @Body('refresh_token') refreshToken?: string,
     @Body('device_token') deviceToken?: string,
   ) {
-    return this.authService.logout(userId, refreshToken, deviceToken);
+    return this.authService.logout(dealershipId, refreshToken, deviceToken);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -105,9 +105,9 @@ export class AuthController {
     summary: 'PIN kodni oʻzgartirish',
   })
   async changePassword(
-    @CurrentUser('id') userId: number,
+    @CurrentDealershipId() dealershipId: number,
     @Body() dto: ChangePasswordDto,
   ) {
-    return this.authService.changePassword(userId, dto);
+    return this.authService.changePassword(dealershipId, dto);
   }
 }

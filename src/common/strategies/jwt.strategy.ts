@@ -19,15 +19,22 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: TokenPayload) {
-    const user = await this.prismaService.user.findUnique({
+    const dealership = await this.prismaService.dealership.findUnique({
       where: { id: payload.sub },
-      include: { dealership: true },
     });
 
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Foydalanuvchi topilmadi yoki faol emas');
+    if (!dealership || !dealership.isActive) {
+      throw new UnauthorizedException('Diler topilmadi yoki faol emas');
     }
 
-    return user;
+    return {
+      id: dealership.id,
+      dealershipId: dealership.id,
+      dealership_id: dealership.id,
+      phone: dealership.phone,
+      role: (dealership.role || 'OWNER').toUpperCase(),
+      name: dealership.name,
+      isActive: dealership.isActive,
+    };
   }
 }

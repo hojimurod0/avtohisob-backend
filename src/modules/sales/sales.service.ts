@@ -99,7 +99,7 @@ export class SalesService {
   /**
    * 5.2. POST /sales (Transaction)
    */
-  async createSale(dealershipId: number, userId: number, dto: CreateSaleDto) {
+  async createSale(dealershipId: number, dto: CreateSaleDto) {
     const isPlan = dto.type === 'plan';
     const price = Number(dto.price);
     const downPayment = Number(dto.down_payment || 0);
@@ -182,7 +182,6 @@ export class SalesService {
           currency: 'UZS',
           note: dto.note || '',
           status: 'ACTIVE',
-          createdBy: userId,
         },
         include: { car: true },
       });
@@ -213,7 +212,6 @@ export class SalesService {
               kind: kind as any,
               method: 'CASH',
               receiptNumber,
-              createdBy: userId,
             },
           });
         }
@@ -223,7 +221,6 @@ export class SalesService {
       await tx.auditLog.create({
         data: {
           dealershipId,
-          userId,
           action: 'sale.create',
           entity: 'sale',
           entityId: sale.id,
@@ -240,7 +237,7 @@ export class SalesService {
     });
 
     // Step 5: Send Push Notification asynchronously
-    this.sendSaleCreatedPush(dealershipId, userId, result.sale).catch(
+    this.sendSaleCreatedPush(dealershipId, result.sale).catch(
       () => null,
     );
 
@@ -249,12 +246,11 @@ export class SalesService {
 
   private async sendSaleCreatedPush(
     dealershipId: number,
-    creatorUserId: number,
     sale: any,
   ) {
     const devices = await this.prisma.deviceToken.findMany({
       where: {
-        user: { dealershipId, isActive: true, id: { not: creatorUserId } },
+        dealershipId,
       },
     });
 
@@ -451,12 +447,7 @@ export class SalesService {
   /**
    * 5.2. POST /sales/:id/cancel (Owner only)
    */
-  async cancelSale(
-    dealershipId: number,
-    userId: number,
-    id: number,
-    reason: string,
-  ) {
+  async cancelSale(dealershipId: number, id: number, reason: string) {
     const sale = await this.prisma.sale.findFirst({
       where: { id, dealershipId },
     });
@@ -492,7 +483,6 @@ export class SalesService {
           isVoided: true,
           voidReason: `Sotuv bekor qilindi (${reason})`,
           voidedAt: new Date(),
-          voidedBy: userId,
         },
       });
 
@@ -506,7 +496,6 @@ export class SalesService {
       await tx.auditLog.create({
         data: {
           dealershipId,
-          userId,
           action: 'sale.cancel',
           entity: 'sale',
           entityId: id,

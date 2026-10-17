@@ -16,6 +16,15 @@ yarn-error.log*
 .env.production
 .env.local
 
+# Firebase Service Account secrets
+*firebase-adminsdk*.json
+firebase-service-account*.json
+service-account*.json
+avto-diler-firebase.json
+*-*-*.json
+*.firebase.json
+firebase-*.json
+
 # IDE
 .idea
 .vscode

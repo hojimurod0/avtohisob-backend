@@ -12,7 +12,12 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CarsService } from './cars.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
 import { UpdateCarDto } from './dto/update-car.dto.js';
@@ -22,7 +27,7 @@ import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 
-@ApiTags('Cars (Mashinalar & Xarajatlar)')
+@ApiTags('Cars (mashinalar & xarajatlar)')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 @Controller()
@@ -31,8 +36,16 @@ export class CarsController {
 
   @Get('cars')
   @ApiOperation({ summary: 'Mashinalar roʻyxati va qidiruv' })
-  @ApiQuery({ name: 'status', required: false, description: 'stock / sold / all' })
-  @ApiQuery({ name: 'q', required: false, description: 'Model, yil yoki davlat raqami' })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    description: 'stock / sold / all',
+  })
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    description: 'Model, yil yoki davlat raqami',
+  })
   async getCars(
     @CurrentDealershipId() dealershipId: number,
     @Query('status') status?: string,

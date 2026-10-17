@@ -70,7 +70,6 @@ export class PaymentsService {
 
   async createPayment(
     dealershipId: number,
-    userId: number,
     saleId: number,
     dto: CreatePaymentDto,
   ) {
@@ -128,7 +127,6 @@ export class PaymentsService {
           method: methodUpper,
           note: dto.note || '',
           receiptNumber,
-          createdBy: userId,
         },
       });
 
@@ -147,7 +145,6 @@ export class PaymentsService {
       await tx.auditLog.create({
         data: {
           dealershipId,
-          userId,
           action: 'payment.create',
           entity: 'payment',
           entityId: payment.id,
@@ -165,7 +162,6 @@ export class PaymentsService {
     // 5. Send push notification asynchronously
     this.sendPaymentReceivedPush(
       dealershipId,
-      userId,
       sale,
       dto.amount,
       dto.method,
@@ -186,14 +182,13 @@ export class PaymentsService {
 
   private async sendPaymentReceivedPush(
     dealershipId: number,
-    creatorUserId: number,
     sale: any,
     amount: number,
     method?: string,
   ) {
     const devices = await this.prisma.deviceToken.findMany({
       where: {
-        user: { dealershipId, isActive: true, id: { not: creatorUserId } },
+        dealershipId,
       },
     });
 
@@ -235,7 +230,6 @@ export class PaymentsService {
 
   async voidPayment(
     dealershipId: number,
-    userId: number,
     paymentId: number,
     dto: VoidPaymentDto,
   ) {
@@ -272,7 +266,6 @@ export class PaymentsService {
           isVoided: true,
           voidReason: dto.reason,
           voidedAt: new Date(),
-          voidedBy: userId,
         },
       });
 
@@ -287,7 +280,6 @@ export class PaymentsService {
       await tx.auditLog.create({
         data: {
           dealershipId,
-          userId,
           action: 'payment.void',
           entity: 'payment',
           entityId: paymentId,
@@ -315,7 +307,7 @@ export class PaymentsService {
   ) {
     const owners = await this.prisma.deviceToken.findMany({
       where: {
-        user: { dealershipId, role: 'OWNER', isActive: true },
+        dealership: { dealershipId, role: 'OWNER', isActive: true },
       },
     });
 
@@ -392,7 +384,6 @@ export class PaymentsService {
       where: { id, dealershipId },
       include: {
         dealership: true,
-        creator: true,
         sale: {
           include: { car: true },
         },
@@ -420,7 +411,7 @@ export class PaymentsService {
         year: payment.sale.car.year,
         plate: payment.sale.car.plate,
       },
-      received_by: payment.creator.name,
+      received_by: payment.dealership.name,
       created_at: payment.createdAt,
     };
   }

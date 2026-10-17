@@ -4,7 +4,7 @@ import { ClientsService } from './clients.service.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 
-@ApiTags('Clients & Debtors (Mijozlar & Qarzdorlar)')
+@ApiTags('Clients & Debtors (mijozlar & qarzdorlar)')
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 @Controller()

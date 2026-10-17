@@ -9,7 +9,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 
-@ApiTags('Health Monitoring')
+@ApiTags('Health monitoring')
 @Controller('health')
 export class HealthController {
   constructor(
@@ -23,8 +23,9 @@ export class HealthController {
   @Public()
   @HealthCheck()
   @ApiOperation({
-    summary: 'Tizim holatini tekshirish (Health Check)',
-    description: 'PostgreSQL ulanishi va xotira (Heap Memory) sarfini tahlil qiladi.',
+    summary: 'Tizim holatini tekshirish (health check)',
+    description:
+      'PostgreSQL ulanishi va xotira (Heap Memory) sarfini tahlil qiladi.',
   })
   check() {
     return this.health.check([

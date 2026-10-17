@@ -23,13 +23,17 @@ async function main() {
   await prisma.carExpense.deleteMany({});
   await prisma.car.deleteMany({});
   await prisma.refreshToken.deleteMany({});
-  await prisma.user.deleteMany({});
   await prisma.dealership.deleteMany({});
 
-  // 1. Dealership
+  // 1. Dealership (Diler hisobi - auth dealership orqali ishlaydi)
+  const passwordHash = await bcrypt.hash('7777', 10);
   const dealership = await prisma.dealership.create({
     data: {
       name: 'Avto Lux',
+      phone: '+998940090356',
+      passwordHash,
+      role: 'OWNER',
+      isActive: true,
       accountantPhone: '+998901234567',
       accountantTelegramChatId: '',
       reminderEnabled: true,
@@ -38,37 +42,11 @@ async function main() {
     },
   });
 
-  // 2. Owner User
-  const ownerPasswordHash = await bcrypt.hash('7777', 10);
-  const owner = await prisma.user.create({
-    data: {
-      dealershipId: dealership.id,
-      name: 'Hojimurod',
-      phone: '+998940090356',
-      passwordHash: ownerPasswordHash,
-      role: 'OWNER',
-      isActive: true,
-    },
-  });
-
-  // 3. Manager User
-  const managerPasswordHash = await bcrypt.hash('1111', 10);
-  await prisma.user.create({
-    data: {
-      dealershipId: dealership.id,
-      name: 'Sardor Menejer',
-      phone: '+998901112233',
-      passwordHash: managerPasswordHash,
-      role: 'MANAGER',
-      isActive: true,
-    },
-  });
-
   console.log(
-    `>> [SEED] Diler va foydalanuvchilar yaratildi: ${owner.phone} (PIN: 7777)`,
+    `>> [SEED] Diler yaratildi: ${dealership.phone} (PIN: 7777, id: ${dealership.id})`,
   );
 
-  // 4. Cars
+  // 2. Cars
   // Car 1: Sold (Kia K5)
   const car1 = await prisma.car.create({
     data: {
@@ -144,7 +122,7 @@ async function main() {
     },
   });
 
-  // 5. Sales
+  // 3. Sales
   // Sale 1: Kia K5 (Ali Valiyev)
   const today = new Date();
   const nextMonth = new Date(today);
@@ -166,7 +144,6 @@ async function main() {
       lastPayment: BigInt(155000000),
       financed: BigInt(310000000),
       status: 'ACTIVE',
-      createdBy: owner.id,
     },
   });
 
@@ -194,7 +171,6 @@ async function main() {
       lastPayment: BigInt(10000000),
       financed: BigInt(120000000),
       status: 'ACTIVE',
-      createdBy: owner.id,
     },
   });
 
@@ -209,7 +185,6 @@ async function main() {
       kind: 'DOWN',
       method: 'CASH',
       receiptNumber: 'KVT-000001',
-      createdBy: owner.id,
     },
   });
 
@@ -223,7 +198,6 @@ async function main() {
       kind: 'INSTALLMENT',
       method: 'CARD',
       receiptNumber: 'KVT-000002',
-      createdBy: owner.id,
     },
   });
 

@@ -18,7 +18,6 @@ import { ReportsModule } from './modules/reports/reports.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { SyncModule } from './modules/sync/sync.module.js';
-import { UsersModule } from './modules/users/users.module.js';
 import { Module } from '@nestjs/common';
 
 @Module({
@@ -49,7 +48,6 @@ import { Module } from '@nestjs/common';
     FirebaseModule,
     HealthModule,
     AuthModule,
-    UsersModule,
     CarsModule,
     SalesModule,
     PaymentsModule,

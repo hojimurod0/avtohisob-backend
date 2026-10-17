@@ -11,7 +11,12 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { SalesService } from './sales.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
 import { PromiseDateDto } from './dto/promise-date.dto.js';
@@ -20,9 +25,8 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 
-@ApiTags('Sales (Sotuv shartnomalari)')
+@ApiTags('Sales (sotuv shartnomalari)')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
 @Controller('sales')
@@ -31,8 +35,16 @@ export class SalesController {
 
   @Get()
   @ApiOperation({ summary: 'Sotuvlar roʻyxati va qidiruv' })
-  @ApiQuery({ name: 'status', required: false, description: 'active / closed / cancelled' })
-  @ApiQuery({ name: 'q', required: false, description: 'Xaridor ismi, tel yoki mashina raqami' })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    description: 'active / closed / cancelled',
+  })
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    description: 'Xaridor ismi, tel yoki mashina raqami',
+  })
   async getSales(
     @CurrentDealershipId() dealershipId: number,
     @Query('status') status?: string,
@@ -45,7 +57,8 @@ export class SalesController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Sotishdan oldin hisob-kitob (saqlamasdan)',
-    description: 'Sotuv shartnomasi tasdiqlash sahifasi uchun jadval va oylik summalarni hisoblaydi.',
+    description:
+      'Sotuv shartnomasi tasdiqlash sahifasi uchun jadval va oylik summalarni hisoblaydi.',
   })
   async previewSale(@Body() dto: CreateSaleDto) {
     return this.salesService.previewSale(dto);
@@ -58,10 +71,9 @@ export class SalesController {
   })
   async createSale(
     @CurrentDealershipId() dealershipId: number,
-    @CurrentUser('id') userId: number,
     @Body() dto: CreateSaleDto,
   ) {
-    return this.salesService.createSale(dealershipId, userId, dto);
+    return this.salesService.createSale(dealershipId, dto);
   }
 
   @Get(':id')
@@ -96,11 +108,10 @@ export class SalesController {
   })
   async cancelSale(
     @CurrentDealershipId() dealershipId: number,
-    @CurrentUser('id') userId: number,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CancelSaleDto,
   ) {
-    return this.salesService.cancelSale(dealershipId, userId, id, dto.reason);
+    return this.salesService.cancelSale(dealershipId, id, dto.reason);
   }
 
   @Get(':id/report-text')
