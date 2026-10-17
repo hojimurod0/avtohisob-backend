@@ -1,4 +1,4 @@
-name: Avto diller backend Production CI/CD
+name: Avto diler backend Production CI/CD
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
       - main
 
 concurrency:
-  group: avto-diller-production-deployment
+  group: avto-diler-production-deployment
   cancel-in-progress: true
 
 jobs:
