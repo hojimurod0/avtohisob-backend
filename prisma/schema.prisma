@@ -6,109 +6,97 @@ datasource db {
   provider = "postgresql"
 }
 
-enum UserRole {
-  BUYER
-  DEALER
-  ADMIN
+enum Role {
+  OWNER
+  MANAGER
 }
 
-enum UserStatus {
-  ACTIVE
-  INACTIVE
-  BLOCKED
-}
-
-enum CarBodyType {
-  SEDAN
-  SUV
-  CROSSOVER
-  HATCHBACK
-  COUPE
-  MINIVAN
-  PICKUP
-  OTHER
-}
-
-enum FuelType {
-  PETROL
-  DIESEL
-  GAS
-  ELECTRIC
-  HYBRID
-}
-
-enum Transmission {
-  MANUAL
-  AUTOMATIC
-  ROBOT
-  CVT
-}
-
-enum DriveType {
-  FWD
-  RWD
-  AWD
-  FOUR_WD
-}
-
-enum CarCondition {
-  NEW
-  USED
-}
-
-enum ListingStatus {
-  DRAFT
-  PENDING
-  ACTIVE
+enum CarStatus {
+  STOCK
   SOLD
-  REJECTED
-  ARCHIVED
 }
 
-enum InquiryType {
-  GENERAL
-  TEST_DRIVE
-  PRICE_OFFER
+enum SaleType {
+  CASH
+  PLAN
 }
 
-enum InquiryStatus {
-  PENDING
-  CONTACTED
-  SCHEDULED
-  COMPLETED
+enum SaleStatus {
+  ACTIVE
+  CLOSED
   CANCELLED
 }
 
+enum PaymentKind {
+  DOWN
+  INSTALLMENT
+  CASH
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+}
+
+model Dealership {
+  id                       Int      @id @default(autoincrement())
+  name                     String   @db.VarChar(120)
+  accountantPhone          String?  @map("accountant_phone") @db.VarChar(13)
+  accountantTelegramChatId String?  @map("accountant_telegram_chat_id") @db.VarChar(40)
+  reminderEnabled          Boolean  @default(true) @map("reminder_enabled")
+  reminderTime             String   @default("09:00") @map("reminder_time") @db.VarChar(5)
+  receiptCounter           Int      @default(0) @map("receipt_counter")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  users         User[]
+  cars          Car[]
+  carExpenses   CarExpense[]
+  sales         Sale[]
+  payments      Payment[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+
+  @@map("dealerships")
+}
+
 model User {
-  id           String         @id @default(uuid())
-  phone        String         @unique
-  email        String?        @unique
-  password     String?
-  fullName     String?
-  avatar       String?
-  role         UserRole       @default(BUYER)
-  status       UserStatus     @default(ACTIVE)
-  fcmToken     String?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id             Int       @id @default(autoincrement())
+  dealershipId   Int       @map("dealership_id")
+  name           String    @db.VarChar(80)
+  phone          String    @unique @db.VarChar(13)
+  passwordHash   String    @map("password_hash") @db.VarChar(255)
+  role           Role      @default(OWNER)
+  isActive       Boolean   @default(true) @map("is_active")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  lockedUntil    DateTime? @map("locked_until")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  refreshTokens RefreshToken[]
-  dealerProfile Dealer?
-  listings      CarListing[]
-  favorites     FavoriteCar[]
-  inquiries     Inquiry[]
-  reviews       Review[]
+  dealership      Dealership     @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  refreshTokens   RefreshToken[]
+  deviceTokens    DeviceToken[]
+  createdSales    Sale[]         @relation("SaleCreatedBy")
+  createdPayments Payment[]      @relation("PaymentCreatedBy")
+  voidedPayments  Payment[]      @relation("PaymentVoidedBy")
 
+  @@index([dealershipId])
   @@map("users")
 }
 
 model RefreshToken {
-  id        String   @id @default(uuid())
-  userId    String
-  token     String   @unique
-  expiresAt DateTime
-  revoked   Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  tokenHash String    @unique @map("token_hash") @db.VarChar(255)
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -116,176 +104,169 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
-model OtpCode {
-  id        String   @id @default(uuid())
-  phone     String
-  code      String
-  attempts  Int      @default(0)
-  expiresAt DateTime
-  verified  Boolean  @default(false)
-  createdAt DateTime @default(now())
+model Car {
+  id              Int       @id @default(autoincrement())
+  dealershipId    Int       @map("dealership_id")
+  model           String    @db.VarChar(80)
+  year            Int       @db.SmallInt
+  plate           String    @db.VarChar(16)
+  plateNormalized String    @map("plate_normalized") @db.VarChar(16)
+  status          CarStatus @default(STOCK)
+  price           BigInt    @default(0)
+  purchasePrice   BigInt    @default(0) @map("purchase_price")
+  mileage         Int?
+  color           String    @default("") @db.VarChar(30)
+  vin             String    @default("") @db.VarChar(20)
+  photo           String    @default("")
+  note            String    @default("") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
 
-  @@index([phone])
-  @@map("otp_codes")
+  dealership Dealership   @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  expenses   CarExpense[]
+  sales      Sale[]
+
+  @@index([dealershipId])
+  @@index([dealershipId, status])
+  @@index([dealershipId, plateNormalized])
+  @@map("cars")
 }
 
-model Dealer {
-  id          String       @id @default(uuid())
-  userId      String       @unique
-  name        String
-  slug        String       @unique
-  description String?
-  logo        String?
-  banner      String?
-  phone       String
-  email       String?
-  website     String?
-  city        String
-  address     String
-  latitude    Float?
-  longitude   Float?
-  verified    Boolean      @default(false)
-  rating      Float        @default(0)
-  reviewCount Int          @default(0)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+model CarExpense {
+  id           Int      @id @default(autoincrement())
+  dealershipId Int      @map("dealership_id")
+  carId        Int      @map("car_id")
+  date         DateTime @db.Date
+  title        String   @db.VarChar(120)
+  amount       BigInt
+  createdAt    DateTime @default(now()) @map("created_at")
 
-  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  listings CarListing[]
-  reviews  Review[]
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  car        Car        @relation(fields: [carId], references: [id], onDelete: Cascade)
 
-  @@map("dealers")
+  @@index([dealershipId])
+  @@index([carId])
+  @@map("car_expenses")
 }
 
-model CarBrand {
-  id        String     @id @default(uuid())
-  name      String     @unique
-  slug      String     @unique
-  logo      String?
-  createdAt DateTime   @default(now())
+model Sale {
+  id                Int        @id @default(autoincrement())
+  dealershipId      Int        @map("dealership_id")
+  carId             Int        @map("car_id")
+  buyerName         String     @map("buyer_name") @db.VarChar(80)
+  buyerPhone        String     @default("") @map("buyer_phone") @db.VarChar(13)
+  passportPhoto     String     @default("") @map("passport_photo")
+  type              SaleType
+  saleDate          DateTime   @map("sale_date") @db.Date
+  price             BigInt
+  downPayment       BigInt     @default(0) @map("down_payment")
+  actualDownPayment BigInt?    @map("actual_down_payment")
+  months            Int        @default(0) @db.SmallInt
+  firstDueDate      DateTime?  @map("first_due_date") @db.Date
+  ratePercent       Decimal    @default(0) @map("rate_percent") @db.Decimal(5, 2)
+  monthlyPayment    BigInt     @default(0) @map("monthly_payment")
+  lastPayment       BigInt     @default(0) @map("last_payment")
+  financed          BigInt     @default(0)
+  currency          String     @default("UZS") @db.VarChar(3)
+  note              String     @default("") @db.Text
+  promiseDate       DateTime?  @map("promise_date") @db.Date
+  promiseNote       String     @default("") @map("promise_note") @db.Text
+  status            SaleStatus @default(ACTIVE)
+  createdBy         Int        @map("created_by")
+  cancelledAt       DateTime?  @map("cancelled_at")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
 
-  models   CarModel[]
-  listings CarListing[]
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  car        Car        @relation(fields: [carId], references: [id], onDelete: Restrict)
+  creator    User       @relation("SaleCreatedBy", fields: [createdBy], references: [id])
+  payments   Payment[]
 
-  @@map("car_brands")
+  @@index([dealershipId])
+  @@index([dealershipId, status])
+  @@index([carId])
+  @@map("sales")
 }
 
-model CarModel {
-  id        String      @id @default(uuid())
-  brandId   String
-  name      String
-  slug      String
-  bodyType  CarBodyType @default(SEDAN)
-  createdAt DateTime    @default(now())
+model Payment {
+  id             Int           @id @default(autoincrement())
+  dealershipId   Int           @map("dealership_id")
+  saleId         Int           @map("sale_id")
+  date           DateTime      @db.Date
+  amount         BigInt
+  kind           PaymentKind
+  method         PaymentMethod @default(CASH)
+  note           String        @default("") @db.Text
+  currency       String        @default("UZS") @db.VarChar(3)
+  exchangeRate   Decimal       @default(1) @map("exchange_rate") @db.Decimal(10, 4)
+  contractAmount BigInt?       @map("contract_amount")
+  receiptNumber  String        @map("receipt_number") @db.VarChar(20)
+  isVoided       Boolean       @default(false) @map("is_voided")
+  voidReason     String        @default("") @map("void_reason") @db.Text
+  voidedAt       DateTime?     @map("voided_at")
+  voidedBy       Int?          @map("voided_by")
+  createdBy      Int           @map("created_by")
+  createdAt      DateTime      @default(now()) @map("created_at")
 
-  brand    CarBrand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  listings CarListing[]
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  sale       Sale       @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  creator    User       @relation("PaymentCreatedBy", fields: [createdBy], references: [id])
+  voider     User?      @relation("PaymentVoidedBy", fields: [voidedBy], references: [id])
 
-  @@unique([brandId, slug])
-  @@map("car_models")
+  @@index([dealershipId])
+  @@index([saleId])
+  @@index([dealershipId, date])
+  @@index([receiptNumber])
+  @@map("payments")
 }
 
-model CarListing {
-  id           String        @id @default(uuid())
-  userId       String
-  dealerId     String?
-  brandId      String
-  modelId      String
-  title        String
-  vin          String?
-  year         Int
-  mileage      Int
-  price        Float
-  currency     String        @default("USD")
-  color        String
-  fuelType     FuelType      @default(PETROL)
-  transmission Transmission  @default(AUTOMATIC)
-  driveType    DriveType     @default(FWD)
-  condition    CarCondition  @default(USED)
-  city         String
-  description  String?
-  features     String[]      @default([])
-  status       ListingStatus @default(ACTIVE)
-  viewCount    Int           @default(0)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+model DeviceToken {
+  id         Int            @id @default(autoincrement())
+  userId     Int            @map("user_id")
+  token      String         @unique @db.VarChar(255)
+  platform   DevicePlatform @default(ANDROID)
+  appVersion String?        @map("app_version") @db.VarChar(40)
+  lastSeenAt DateTime       @default(now()) @map("last_seen_at")
+  createdAt  DateTime       @default(now()) @map("created_at")
 
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  dealer    Dealer?       @relation(fields: [dealerId], references: [id], onDelete: SetNull)
-  brand     CarBrand      @relation(fields: [brandId], references: [id], onDelete: Restrict)
-  model     CarModel      @relation(fields: [modelId], references: [id], onDelete: Restrict)
-  images    CarImage[]
-  favorites FavoriteCar[]
-  inquiries Inquiry[]
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([brandId])
-  @@index([modelId])
-  @@index([city])
-  @@index([price])
-  @@index([year])
-  @@index([status])
-  @@map("car_listings")
-}
-
-model CarImage {
-  id        String   @id @default(uuid())
-  listingId String
-  url       String
-  isPrimary Boolean  @default(false)
-  order     Int      @default(0)
-  createdAt DateTime @default(now())
-
-  listing CarListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
-
-  @@index([listingId])
-  @@map("car_images")
-}
-
-model FavoriteCar {
-  id        String   @id @default(uuid())
-  userId    String
-  listingId String
-  createdAt DateTime @default(now())
-
-  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  listing CarListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, listingId])
-  @@map("favorite_cars")
-}
-
-model Inquiry {
-  id            String        @id @default(uuid())
-  listingId     String
-  userId        String?
-  name          String
-  phone         String
-  message       String?
-  type          InquiryType   @default(GENERAL)
-  status        InquiryStatus @default(PENDING)
-  testDriveDate DateTime?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-
-  user    User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
-  listing CarListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
-
-  @@index([listingId])
   @@index([userId])
-  @@map("inquiries")
+  @@map("device_tokens")
 }
 
-model Review {
-  id        String   @id @default(uuid())
-  userId    String
-  dealerId  String?
-  rating    Int      @default(5)
-  comment   String
-  createdAt DateTime @default(now())
+model Notification {
+  id           Int       @id @default(autoincrement())
+  dealershipId Int       @map("dealership_id")
+  userId       Int?      @map("user_id")
+  type         String    @db.VarChar(40)
+  title        String    @db.VarChar(200)
+  body         String    @db.Text
+  data         Json?
+  sentAt       DateTime  @default(now()) @map("sent_at")
+  readAt       DateTime? @map("read_at")
+  dedupeKey    String?   @unique @map("dedupe_key") @db.VarChar(120)
 
-  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  dealer Dealer? @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
 
-  @@index([dealerId])
-  @@map("reviews")
+  @@index([dealershipId])
+  @@index([dealershipId, readAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id           Int      @id @default(autoincrement())
+  dealershipId Int      @map("dealership_id")
+  userId       Int?     @map("user_id")
+  action       String   @db.VarChar(80)
+  entity       String   @db.VarChar(80)
+  entityId     Int?     @map("entity_id")
+  payload      Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+
+  @@index([dealershipId])
+  @@map("audit_log")
 }

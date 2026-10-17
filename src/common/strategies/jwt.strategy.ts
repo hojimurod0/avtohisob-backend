@@ -1,15 +1,15 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { AppConfigService } from '../../config/app-config.service.js';
 import { PrismaService } from '../../modules/prisma/prisma.service.js';
-import { JwtPayload } from '../interfaces/common.interface.js';
+import { TokenPayload } from '../services/token.service.js';
+import { AppConfigService } from '../../config/app-config.service.js';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
-    private readonly configService: AppConfigService,
-    private readonly prisma: PrismaService,
+    private readonly prismaService: PrismaService,
+    configService: AppConfigService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -18,32 +18,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: JwtPayload) {
-    const user = await this.prisma.user.findUnique({
+  async validate(payload: TokenPayload) {
+    const user = await this.prismaService.user.findUnique({
       where: { id: payload.sub },
-      select: {
-        id: true,
-        phone: true,
-        email: true,
-        fullName: true,
-        avatar: true,
-        role: true,
-        status: true,
-      },
+      include: { dealership: true },
     });
 
-    if (!user) {
-      throw new UnauthorizedException({
-        code: 'USER_NOT_FOUND',
-        message: 'auth.user_not_found',
-      });
-    }
-
-    if (user.status === 'BLOCKED') {
-      throw new UnauthorizedException({
-        code: 'USER_BLOCKED',
-        message: 'auth.user_blocked',
-      });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Foydalanuvchi topilmadi yoki faol emas');
     }
 
     return user;

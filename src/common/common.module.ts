@@ -4,16 +4,14 @@ import { PassportModule } from '@nestjs/passport';
 import { ConfigModule } from '../config/config.module.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import { TokenService } from './services/token.service.js';
-import { SmsService } from './services/sms.service.js';
-import { DevSmsService } from './services/dev-sms.service.js';
+import { SaleSummaryService } from './services/sale-summary.service.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
-import { I18nModule } from './i18n/i18n.module.js';
+import { RolesGuard } from './guards/roles.guard.js';
 
 @Global()
 @Module({
   imports: [
     ConfigModule,
-    I18nModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -26,20 +24,14 @@ import { I18nModule } from './i18n/i18n.module.js';
       }),
     }),
   ],
-  providers: [
-    TokenService,
-    SmsService,
-    DevSmsService,
-    JwtStrategy,
-  ],
+  providers: [TokenService, SaleSummaryService, JwtStrategy, RolesGuard],
   exports: [
     JwtModule,
     PassportModule,
     TokenService,
-    SmsService,
-    DevSmsService,
+    SaleSummaryService,
     JwtStrategy,
-    I18nModule,
+    RolesGuard,
   ],
 })
 export class CommonModule {}

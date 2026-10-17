@@ -1,0 +1,119 @@
+import { ApiProperty } from '@nestjs/swagger';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Min,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class CreateSaleDto {
+  @ApiProperty({ example: 12, description: 'Mashina ID raqami' })
+  @IsNotEmpty({ message: 'Mashina tanlanishi shart' })
+  @Type(() => Number)
+  @IsInt()
+  car_id!: number;
+
+  @ApiProperty({ example: 'Ali Valiyev', description: 'Xaridor ismi' })
+  @IsNotEmpty({ message: 'Xaridor ismi kiritilishi shart' })
+  @IsString()
+  @Length(2, 80, {
+    message: 'Xaridor ismi 2 dan 80 gacha belgidan iborat boʻlishi kerak',
+  })
+  buyer_name!: string;
+
+  @ApiProperty({
+    example: '+998901234567',
+    description: 'Telefon raqam',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(\+998\d{9})?$/, {
+    message:
+      'Telefon raqami +998 bilan boshlanishi va 9 ta raqamdan iborat boʻlishi kerak',
+  })
+  buyer_phone?: string;
+
+  @ApiProperty({
+    example: '',
+    description: 'Pasport rasmi URL',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  passport_photo?: string;
+
+  @ApiProperty({
+    example: 'plan',
+    enum: ['cash', 'plan'],
+    description: 'Toʻlov turi: cash yoki plan',
+  })
+  @IsNotEmpty({ message: 'Toʻlov turi kiritilishi shart' })
+  @IsString()
+  type!: 'cash' | 'plan';
+
+  @ApiProperty({
+    example: '2026-10-17',
+    description: 'Sotuv sanasi (YYYY-MM-DD)',
+  })
+  @IsNotEmpty({ message: 'Sotuv sanasi kiritilishi shart' })
+  @IsString()
+  sale_date!: string;
+
+  @ApiProperty({ example: 310000000, description: 'Mashina narxi (soʻm)' })
+  @IsNotEmpty({ message: 'Narx kiritilishi shart' })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1, { message: 'Narx 0 dan katta boʻlishi kerak' })
+  price!: number;
+
+  @ApiProperty({
+    example: 0,
+    description: 'Boshlangʻich toʻlov',
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  down_payment?: number;
+
+  @ApiProperty({
+    example: null,
+    description: 'Amalda berilgan boshlangʻich toʻlov',
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  actual_down_payment?: number | null;
+
+  @ApiProperty({
+    example: 2,
+    description: 'Nasiya muddati (oylar soni: 1-120)',
+    required: false,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  months?: number;
+
+  @ApiProperty({
+    example: '2026-11-17',
+    description: 'Birinchi toʻlov sanasi',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  first_due_date?: string;
+
+  @ApiProperty({ example: '', description: 'Qaydlar', required: false })
+  @IsOptional()
+  @IsString()
+  note?: string;
+}

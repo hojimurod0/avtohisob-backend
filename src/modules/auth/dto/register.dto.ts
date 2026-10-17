@@ -1,49 +1,41 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { UserRole } from '@prisma/client';
-import {
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  Matches,
-  MinLength,
-} from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty, IsString, Matches, Length } from 'class-validator';
 
 export class RegisterDto {
+  @ApiProperty({ example: 'Hojimurod', description: 'Foydalanuvchi ismi' })
+  @IsNotEmpty({ message: 'Ism kiritilishi shart' })
+  @IsString()
+  @Length(2, 80, {
+    message: 'Ism 2 dan 80 gacha belgidan iborat boʻlishi kerak',
+  })
+  name!: string;
+
   @ApiProperty({
-    example: '+998901234567',
-    description: 'Telefon raqam',
+    example: '+998940090356',
+    description: 'Telefon raqam (+998XXXXXXXXX)',
   })
   @IsNotEmpty({ message: 'Telefon raqam kiritilishi shart' })
-  @IsString()
-  @Matches(/^\+?998[0-9]{9}$/, {
-    message: 'Telefon raqam notoʻgʻri formatda (+998901234567)',
+  @Matches(/^\+998\d{9}$/, {
+    message:
+      'Telefon raqami +998 bilan boshlanishi va 9 ta raqamdan iborat boʻlishi kerak',
   })
   phone!: string;
 
-  @ApiProperty({
-    example: 'StrongPassword123!',
-    description: 'Foydalanuvchi paroli (kamida 6 ta belgi)',
+  @ApiProperty({ example: '7777', description: '4 xonali PIN kod' })
+  @IsNotEmpty({ message: 'Parol (PIN) kiritilishi shart' })
+  @Matches(/^\d{4}$/, {
+    message: 'Parol aynan 4 xonali raqam (PIN) boʻlishi kerak',
   })
-  @IsNotEmpty({ message: 'Parol kiritilishi shart' })
-  @IsString()
-  @MinLength(6, { message: 'Parol kamida 6 belgidan iborat boʻlishi kerak' })
   password!: string;
 
-  @ApiPropertyOptional({
-    example: 'Azizbek Rahimov',
-    description: 'Foydalanuvchining toʻliq ismi',
+  @ApiProperty({
+    example: 'Avto Lux',
+    description: 'Avtosalon (dilerlik) nomi',
   })
-  @IsOptional()
+  @IsNotEmpty({ message: 'Dilerlik nomi kiritilishi shart' })
   @IsString()
-  fullName?: string;
-
-  @ApiPropertyOptional({
-    enum: UserRole,
-    default: UserRole.BUYER,
-    description: 'Foydalanuvchi roli (BUYER yoki DEALER)',
+  @Length(2, 120, {
+    message: 'Dilerlik nomi 2 dan 120 gacha belgidan iborat boʻlishi kerak',
   })
-  @IsOptional()
-  @IsEnum(UserRole, { message: 'Notoʻgʻri foydalanuvchi roli tanlandi' })
-  role?: UserRole;
+  dealership_name!: string;
 }

@@ -1,22 +1,21 @@
 import {
-  BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import bcrypt from 'bcrypt';
+import crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AppConfigService } from '../../config/app-config.service.js';
 import { TokenService } from '../../common/services/token.service.js';
-import { SmsService } from '../../common/services/sms.service.js';
-import { OtpGenerator } from '../../common/helpers/otp-generator.helper.js';
-import { normalizePhone } from '../../common/helpers/formatters.helper.js';
-import { SendOtpDto } from './dto/send-otp.dto.js';
-import { VerifyOtpDto } from './dto/verify-otp.dto.js';
+import { normalizePhone } from '../../common/helpers/format.helper.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
-import { RefreshTokenDto } from './dto/refresh-token.dto.js';
+import { RefreshDto } from './dto/refresh.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 
 @Injectable()
 export class AuthService {
@@ -24,310 +23,334 @@ export class AuthService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly configService: AppConfigService,
     private readonly tokenService: TokenService,
-    private readonly smsService: SmsService,
   ) {}
 
-  /**
-   * 1. Send OTP verification code
-   */
-  async sendOtp(dto: SendOtpDto) {
-    const phone = normalizePhone(dto.phone);
-    const oneHourAgo = new Date(Date.now() - 3600 * 1000);
-
-    // Rate limiting: 1 hour OTP request count
-    const hourlyCount = await this.prisma.otpCode.count({
-      where: {
-        phone,
-        createdAt: { gte: oneHourAgo },
-      },
-    });
-
-    if (hourlyCount >= this.configService.otp.maxPerHour) {
-      throw new BadRequestException({
-        code: 'OTP_LIMIT_EXCEEDED',
-        message: 'auth.otp_limit_exceeded',
-      });
-    }
-
-    // Cooldown interval check
-    const lastOtp = await this.prisma.otpCode.findFirst({
-      where: { phone },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (lastOtp) {
-      const secondsSinceLast =
-        (Date.now() - new Date(lastOtp.createdAt).getTime()) / 1000;
-      if (secondsSinceLast < this.configService.otp.resendIntervalSeconds) {
-        const waitSeconds = Math.ceil(
-          this.configService.otp.resendIntervalSeconds - secondsSinceLast,
-        );
-        throw new BadRequestException({
-          code: 'OTP_WAIT_RESEND',
-          message: 'auth.otp_wait_resend',
-          details: { waitSeconds },
-        });
-      }
-    }
-
-    const code = OtpGenerator.generate(this.configService.otp.codeLength);
-    const expiresAt = new Date(
-      Date.now() + this.configService.otp.expiresSeconds * 1000,
-    );
-
-    await this.prisma.otpCode.create({
-      data: {
-        phone,
-        code,
-        expiresAt,
-      },
-    });
-
-    await this.smsService.sendOtp(phone, code);
-
-    return {
-      phone,
-      expiresInSeconds: this.configService.otp.expiresSeconds,
-      resendAvailableInSeconds: this.configService.otp.resendIntervalSeconds,
-    };
+  private hashToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
   }
 
   /**
-   * 2. Verify OTP code
-   */
-  async verifyOtp(dto: VerifyOtpDto) {
-    const phone = normalizePhone(dto.phone);
-
-    const otpRecord = await this.prisma.otpCode.findFirst({
-      where: {
-        phone,
-        verified: false,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (!otpRecord) {
-      throw new BadRequestException({
-        code: 'OTP_INVALID',
-        message: 'auth.otp_invalid',
-      });
-    }
-
-    if (new Date() > otpRecord.expiresAt) {
-      throw new BadRequestException({
-        code: 'OTP_EXPIRED',
-        message: 'auth.otp_expired',
-      });
-    }
-
-    if (otpRecord.attempts >= this.configService.otp.maxVerifyAttempts) {
-      throw new BadRequestException({
-        code: 'OTP_MAX_ATTEMPTS',
-        message: 'auth.otp_limit_exceeded',
-      });
-    }
-
-    if (otpRecord.code !== dto.code) {
-      await this.prisma.otpCode.update({
-        where: { id: otpRecord.id },
-        data: { attempts: { increment: 1 } },
-      });
-
-      throw new BadRequestException({
-        code: 'OTP_INVALID',
-        message: 'auth.otp_invalid',
-      });
-    }
-
-    // Mark verified
-    await this.prisma.otpCode.update({
-      where: { id: otpRecord.id },
-      data: { verified: true },
-    });
-
-    return {
-      verified: true,
-      phone,
-    };
-  }
-
-  /**
-   * 3. Register user
+   * 3.3. POST /auth/register
+   * Yangi diler + owner yaratish
    */
   async register(dto: RegisterDto) {
     const phone = normalizePhone(dto.phone);
-
-    const existingUser = await this.prisma.user.findUnique({
+    const existing = await this.prisma.user.findUnique({
       where: { phone },
     });
 
-    if (existingUser) {
+    if (existing) {
       throw new ConflictException({
         code: 'PHONE_ALREADY_EXISTS',
-        message: 'errors.PHONE_ALREADY_EXISTS',
+        message: 'Ushbu telefon raqami allaqachon roʻyxatdan oʻtgan',
       });
     }
 
-    const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const passwordHash = await bcrypt.hash(dto.password, 10);
 
-    const user = await this.prisma.user.create({
-      data: {
-        phone,
-        password: hashedPassword,
-        fullName: dto.fullName,
-        role: dto.role || 'BUYER',
-      },
-      select: {
-        id: true,
-        phone: true,
-        fullName: true,
-        role: true,
-        status: true,
-        avatar: true,
-        createdAt: true,
-      },
+    const result = await this.prisma.$transaction(async (tx) => {
+      const dealership = await tx.dealership.create({
+        data: {
+          name: dto.dealership_name,
+        },
+      });
+
+      const user = await tx.user.create({
+        data: {
+          dealershipId: dealership.id,
+          name: dto.name,
+          phone,
+          passwordHash,
+          role: 'OWNER' as any,
+          isActive: true,
+        },
+      });
+
+      return { dealership, user };
     });
 
-    const tokens = await this.issueTokens(user);
-
-    return {
-      user,
-      ...tokens,
-    };
-  }
-
-  /**
-   * 4. Login user
-   */
-  async login(dto: LoginDto) {
-    const phone = normalizePhone(dto.phone);
-
-    const user = await this.prisma.user.findUnique({
-      where: { phone },
+    const tokens = await this.tokenService.generateTokens({
+      sub: result.user.id,
+      phone: result.user.phone,
+      role: 'owner',
+      dealership_id: result.dealership.id,
     });
 
-    if (!user || !user.password) {
-      throw new UnauthorizedException({
-        code: 'INVALID_CREDENTIALS',
-        message: 'auth.invalid_credentials',
-      });
-    }
-
-    const isMatch = await bcrypt.compare(dto.password, user.password);
-    if (!isMatch) {
-      throw new UnauthorizedException({
-        code: 'INVALID_CREDENTIALS',
-        message: 'auth.invalid_credentials',
-      });
-    }
-
-    if (user.status === 'BLOCKED') {
-      throw new UnauthorizedException({
-        code: 'USER_BLOCKED',
-        message: 'auth.user_blocked',
-      });
-    }
-
-    const tokens = await this.issueTokens(user);
-
-    const { password: _password, ...userProfile } = user;
-
-    return {
-      user: userProfile,
-      ...tokens,
-    };
-  }
-
-  /**
-   * 5. Refresh token
-   */
-  async refreshToken(dto: RefreshTokenDto) {
-    try {
-      await this.tokenService.verifyRefreshToken(dto.refreshToken);
-    } catch {
-      throw new UnauthorizedException({
-        code: 'INVALID_TOKEN',
-        message: 'errors.INVALID_TOKEN',
-      });
-    }
-
-    const storedToken = await this.prisma.refreshToken.findUnique({
-      where: { token: dto.refreshToken },
-      include: { user: true },
-    });
-
-    if (!storedToken || storedToken.revoked || new Date() > storedToken.expiresAt) {
-      throw new UnauthorizedException({
-        code: 'TOKEN_EXPIRED',
-        message: 'errors.TOKEN_EXPIRED',
-      });
-    }
-
-    if (storedToken.user.status === 'BLOCKED') {
-      throw new UnauthorizedException({
-        code: 'USER_BLOCKED',
-        message: 'auth.user_blocked',
-      });
-    }
-
-    // Revoke previous token
-    await this.prisma.refreshToken.update({
-      where: { id: storedToken.id },
-      data: { revoked: true },
-    });
-
-    // Issue new tokens
-    const tokens = await this.issueTokens(storedToken.user);
-
-    return tokens;
-  }
-
-  /**
-   * 6. Logout user
-   */
-  async logout(userId: string, refreshToken?: string) {
-    if (refreshToken) {
-      await this.prisma.refreshToken.deleteMany({
-        where: { token: refreshToken, userId },
-      });
-    } else {
-      await this.prisma.refreshToken.deleteMany({
-        where: { userId },
-      });
-    }
-
-    return { success: true };
-  }
-
-  /**
-   * Helper: Issue access & refresh tokens
-   */
-  private async issueTokens(user: { id: string; phone: string; role: string; status: string }) {
-    const payload = {
-      sub: user.id,
-      phone: user.phone,
-      role: user.role,
-      status: user.status,
-    };
-
-    const accessToken = this.tokenService.generateAccessToken(payload);
-    const { token: refreshToken, expiresAt } =
-      this.tokenService.generateRefreshToken(payload);
-
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     await this.prisma.refreshToken.create({
       data: {
-        userId: user.id,
-        token: refreshToken,
+        userId: result.user.id,
+        tokenHash: this.hashToken(tokens.refresh_token),
         expiresAt,
       },
     });
 
     return {
-      accessToken,
-      refreshToken,
-      expiresIn: this.configService.jwt.accessTokenExpiresIn,
+      id: result.user.id,
+      name: result.user.name,
+      phone: result.user.phone,
+      role: 'owner',
+      dealership_id: result.dealership.id,
+      dealership_name: result.dealership.name,
+      token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+      expires_in: tokens.expires_in,
     };
+  }
+
+  /**
+   * 3.3. POST /auth/login
+   * Telefon va 4 xonali PIN bilan kirish
+   */
+  async login(dto: LoginDto) {
+    const phone = normalizePhone(dto.phone);
+    const user = await this.prisma.user.findUnique({
+      where: { phone },
+      include: { dealership: true },
+    });
+
+    // Check brute force lockout
+    if (user?.lockedUntil && new Date() < user.lockedUntil) {
+      const remainingMinutes = Math.ceil(
+        (user.lockedUntil.getTime() - Date.now()) / (60 * 1000),
+      );
+
+      throw new HttpException(
+        {
+          code: 'TOO_MANY_ATTEMPTS',
+          message: `Juda koʻp xato urinishlar. Iltimos, ${remainingMinutes} daqiqadan soʻng qayta urining`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Telefon yoki parol notoʻgʻri',
+      });
+    }
+
+    const isMatch = await bcrypt.compare(dto.password, user.passwordHash);
+
+    if (!isMatch) {
+      const newAttempts = user.failedAttempts + 1;
+      const lockedUntil =
+        newAttempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          failedAttempts: newAttempts,
+          lockedUntil,
+        },
+      });
+
+      if (newAttempts >= 5) {
+        throw new HttpException(
+          {
+            code: 'TOO_MANY_ATTEMPTS',
+            message:
+              'Juda koʻp xato urinishlar. Telefon raqami 15 daqiqaga bloklandi',
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      throw new UnauthorizedException({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Telefon yoki parol notoʻgʻri',
+      });
+    }
+
+    // Reset failed attempts on success
+    if (user.failedAttempts > 0 || user.lockedUntil) {
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          failedAttempts: 0,
+          lockedUntil: null,
+        },
+      });
+    }
+
+    const roleLower = String(user.role).toLowerCase();
+
+    const tokens = await this.tokenService.generateTokens({
+      sub: user.id,
+      phone: user.phone,
+      role: roleLower,
+      dealership_id: user.dealershipId,
+    });
+
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await this.prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: this.hashToken(tokens.refresh_token),
+        expiresAt,
+      },
+    });
+
+    return {
+      id: user.id,
+      name: user.name,
+      phone: user.phone,
+      role: roleLower,
+      dealership_id: user.dealershipId,
+      dealership_name: user.dealership.name,
+      token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+      expires_in: tokens.expires_in,
+    };
+  }
+
+  /**
+   * 3.3. POST /auth/refresh
+   * Yangi access token olish
+   */
+  async refresh(dto: RefreshDto) {
+    try {
+      await this.tokenService.verifyRefreshToken(dto.refresh_token);
+
+      const tokenHash = this.hashToken(dto.refresh_token);
+      const stored = await this.prisma.refreshToken.findUnique({
+        where: { tokenHash },
+        include: { user: { include: { dealership: true } } },
+      });
+
+      if (
+        !stored ||
+        stored.revokedAt ||
+        new Date() > stored.expiresAt ||
+        !stored.user.isActive
+      ) {
+        throw new UnauthorizedException({
+          code: 'TOKEN_EXPIRED',
+          message: 'Kirish sessiyasi tugagan, iltimos qayta kiring',
+        });
+      }
+
+      // Revoke old token
+      await this.prisma.refreshToken.update({
+        where: { id: stored.id },
+        data: { revokedAt: new Date() },
+      });
+
+      const roleLower = String(stored.user.role).toLowerCase();
+      const tokens = await this.tokenService.generateTokens({
+        sub: stored.user.id,
+        phone: stored.user.phone,
+        role: roleLower,
+        dealership_id: stored.user.dealershipId,
+      });
+
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      await this.prisma.refreshToken.create({
+        data: {
+          userId: stored.user.id,
+          tokenHash: this.hashToken(tokens.refresh_token),
+          expiresAt,
+        },
+      });
+
+      return {
+        token: tokens.access_token,
+        refresh_token: tokens.refresh_token,
+        expires_in: tokens.expires_in,
+      };
+    } catch (err: any) {
+      if (err instanceof UnauthorizedException) throw err;
+      throw new UnauthorizedException({
+        code: 'INVALID_TOKEN',
+        message: 'Kirish sessiyasi tugagan, iltimos qayta kiring',
+      });
+    }
+  }
+
+  /**
+   * 3.3. GET /auth/me
+   * Joriy foydalanuvchi ma'lumotlari
+   */
+  async getMe(userId: number) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { dealership: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException({
+        code: 'USER_NOT_FOUND',
+        message: 'Foydalanuvchi topilmadi',
+      });
+    }
+
+    return {
+      id: user.id,
+      name: user.name,
+      phone: user.phone,
+      role: String(user.role).toLowerCase(),
+      dealership_id: user.dealershipId,
+      dealership_name: user.dealership.name,
+    };
+  }
+
+  /**
+   * 3.3. POST /auth/logout
+   */
+  async logout(userId: number, refreshToken?: string, deviceToken?: string) {
+    if (refreshToken) {
+      const tokenHash = this.hashToken(refreshToken);
+      await this.prisma.refreshToken
+        .updateMany({
+          where: { userId, tokenHash },
+          data: { revokedAt: new Date() },
+        })
+        .catch(() => null);
+    }
+
+    if (deviceToken) {
+      await this.prisma.deviceToken
+        .deleteMany({
+          where: { token: deviceToken },
+        })
+        .catch(() => null);
+    }
+
+    return { message: 'Tizimdan muvaffaqiyatli chiqildi' };
+  }
+
+  /**
+   * 3.3. PUT /auth/password
+   * 4 xonali PIN ni o'zgartirish
+   */
+  async changePassword(userId: number, dto: ChangePasswordDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException({
+        code: 'USER_NOT_FOUND',
+        message: 'Foydalanuvchi topilmadi',
+      });
+    }
+
+    const isMatch = await bcrypt.compare(dto.old_password, user.passwordHash);
+    if (!isMatch) {
+      throw new UnauthorizedException({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Eski parol notoʻgʻri',
+      });
+    }
+
+    const newHash = await bcrypt.hash(dto.new_password, 10);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: newHash },
+    });
+
+    return { message: 'Parol muvaffaqiyatli oʻzgartirildi' };
   }
 }

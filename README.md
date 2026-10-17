@@ -1,110 +1,114 @@
-# 🚗 Avto Diller Backend (Enterprise Auto Dealer Platform)
+<p align="center">
+  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
+</p>
 
-Ushbu backend eng so'nggi zamonaviy enterprise standartlar asosida (NestJS 12, Node.js 22/24 Pure ESM, Prisma 7 Driver Adapter, Vitest 4, Oxlint, Firebase FCM, Swagger va CI/CD) ishlab chiqilgan.
+[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
+[circleci-url]: https://circleci.com/gh/nestjs/nest
 
----
+  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
+    <p align="center">
+<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
+<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
+<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
+<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
+<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
+<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
+<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
+  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
+    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
+  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
+</p>
+  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
+  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
 
-## 🛠 Texnologik Stack
+## Description
 
-| Qatlam | Texnologiya | Versiya / Standart |
-| :--- | :--- | :--- |
-| **Runtime & Til** | Node.js + TypeScript | Node 22 (LTS) / TS 6+ (Pure ESM `"type": "module"`, `"moduleResolution": "nodenext"`) |
-| **Paket boshqaruvchi** | pnpm | v12+ |
-| **Asosiy Framework** | NestJS | ^12.0.1 |
-| **Web Server** | Express | ^5.2.1 |
-| **Baza & ORM** | PostgreSQL + Prisma 7 | `@prisma/adapter-pg` driver adapteri bilan |
-| **Autentifikatsiya** | Passport JWT | Dual-token (Access + DB Refresh Token) |
-| **Xavfsizlik** | Helmet + Bcrypt + Throttler | Global & route-level rate limiting |
-| **Ko'p tillilik** | i18n | `uz-latn`, `uz-cyrl`, `ru`, `en` (Accept-Language / ?lang=) |
-| **Push Bildirishnomalar** | Firebase Admin SDK | FCM push notifications + mock fallback |
-| **Monitoring** | Terminus | `/health` (DB Ping + Memory Heap) |
-| **Hujjatlashtirish** | Swagger OpenAPI | `/api/docs` (JWT BearerAuth) |
-| **Test & Linter** | Vitest 4 + Oxlint | Ultra-tezkor test va Rust asosidagi linter |
-| **DevOps** | PM2 + GitHub Actions | `ecosystem.config.cjs` va `deploy.yml` |
+[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
----
+## Project setup
 
-## 📁 Papkalar Strukturasi (Clean Architecture)
-
-```
-avto-diller-backend/
-├── .github/workflows/
-│   └── deploy.yml                   # CI/CD: test, build va SSH orqali deploy
-├── prisma/
-│   ├── schema.prisma                # Ma'lumotlar bazasi modellari va enumlar
-│   ├── prisma.config.ts             # Prisma v7 maxsus konfiguratsiyasi
-│   └── seed.ts                      # Markalar va modellarni yuklovchi seed skript
-├── src/
-│   ├── config/                      # Markazlashtirilgan tipizatsiyalangan konfiguratsiya
-│   │   ├── app-config.interface.ts  # Config interfeyslari
-│   │   ├── app-config.service.ts    # Env o'qish va keshlovchi servis
-│   │   └── config.module.ts         # Global Config moduli
-│   ├── common/                      # Reusable shared komponentlar
-│   │   ├── decorators/              # @CurrentUser(), @ResponseMessage(), @Public(), @Roles()
-│   │   ├── dto/                     # PaginationQueryDto
-│   │   ├── filters/                 # HttpExceptionFilter (yagona xatolik va i18n formati)
-│   │   ├── guards/                  # JwtAuthGuard, OptionalJwtAuthGuard, RolesGuard
-│   │   ├── helpers/                 # otp-generator, pagination, formatters, slug
-│   │   ├── i18n/                    # uz-latn, uz-cyrl, ru, en tillar
-│   │   ├── interceptors/            # TransformInterceptor (yagona API javob), Logging
-│   │   ├── interfaces/              # ApiResponse, Pagination, JwtPayload
-│   │   ├── services/                # TokenService, SmsService, DevSmsService
-│   │   ├── strategies/              # JwtStrategy (Passport JWT)
-│   │   └── common.module.ts         # Global Common moduli (@Global)
-│   ├── modules/                     # Biznes domen modullari
-│   │   ├── prisma/                  # PrismaService (PrismaPg adapter)
-│   │   ├── firebase/                # FirebaseService (FCM push xabarnomalar)
-│   │   ├── health/                  # HealthController (/health Terminus monitoring)
-│   │   ├── auth/                    # SMS OTP, register, login, refresh token, logout
-│   │   ├── user/                    # Foydalanuvchi profili, avatar yuklash, saqlanganlar
-│   │   ├── brand/                   # Avtomobil markalari va modellar katalogi
-│   │   ├── dealer/                  # Dilerlik profillari va avtosalonlar
-│   │   ├── car-listing/             # Avtomobillar savdosi, ko'p rasmli galereya, filtrlar
-│   │   ├── inquiry/                 # Test-drayv va mijozlar so'rovlari
-│   │   └── review/                  # Dilerlarga sharhlar va baholar
-│   ├── app.module.ts                # Asosiy ildiz modul
-│   └── main.ts                      # Bootstrap fayli (Helmet, CORS, Prefix, Swagger, Pipes)
-├── ecosystem.config.cjs             # PM2 production konfiguratsiyasi
-├── nest-cli.json                    # Nest CLI sozlamalari
-├── oxlint.json                      # Oxlint linter qoidalari
-├── tsconfig.json                    # TypeScript nodenext & ES2023 sozlamalari
-└── vitest.config.ts                 # Vitest test sozlamalari
-```
-
----
-
-## 🚀 Ishga Tushirish (Quick Start)
-
-### 1. Bog'liqliklarni o'rnatish
 ```bash
-pnpm install
+$ pnpm install
 ```
 
-### 2. Muhit parametrlarini sozlash
-`.env` faylini yaratish yoki tahrirlash:
+## Compile and run the project
+
 ```bash
-cp .env.example .env
+# development
+$ pnpm run start
+
+# watch mode
+$ pnpm run start:dev
+
+# production mode
+$ pnpm run start:prod
 ```
 
-### 3. Prisma Client generatsiya va migratsiya
+## Run tests
+
 ```bash
-pnpm run prisma:generate
-pnpm run prisma:push
-# Boshlang'ich markalar (Chevrolet, BYD, Toyota, Kia, Hyundai) ni yuklash:
-pnpm run prisma:seed
+# unit tests
+$ pnpm run test
+
+# e2e tests
+$ pnpm run test:e2e
+
+# test coverage
+$ pnpm run test:cov
 ```
 
-### 4. Dasturni ishga tushirish
+## Deployment
+
+When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+
+If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+
 ```bash
-# Development rejimida
-pnpm run start:dev
-
-# Production build
-pnpm run build
-pnpm run start:prod
+$ pnpm install -g @nestjs/mau
+$ mau deploy
 ```
 
-### 5. API Dokumentatsiyasi va Monitoring
-- **Swagger UI:** `http://localhost:4000/api/docs`
-- **Health Check:** `http://localhost:4000/health`
-- **API Prefix:** `http://localhost:4000/api/v1`
+With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+
+## Observability
+
+In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+
+[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+
+- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
+- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
+- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
+- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
+- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
+- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
+- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
+- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+
+## Resources
+
+Check out a few resources that may come in handy when working with NestJS:
+
+- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
+- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
+- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
+- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
+- Auto-instrument your application with [NestJS Observer](https://observer.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
+- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
+- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
+- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
+- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+
+## Support
+
+Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+
+## Stay in touch
+
+- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
+- Website - [https://nestjs.com](https://nestjs.com/)
+- Twitter - [@nestframework](https://twitter.com/nestframework)
+
+## License
+
+Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).

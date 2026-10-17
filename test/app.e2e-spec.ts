@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { describe, it, beforeEach, afterEach } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';

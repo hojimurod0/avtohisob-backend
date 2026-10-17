@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -13,60 +14,31 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
-import { SendOtpDto } from './dto/send-otp.dto.js';
-import { VerifyOtpDto } from './dto/verify-otp.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
-import { RefreshTokenDto } from './dto/refresh-token.dto.js';
+import { RefreshDto } from './dto/refresh.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { ResponseMessage } from '../../common/decorators/response-message.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 
-@ApiTags('Authentication')
+@ApiTags('Auth (Autentifikatsiya)')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
-  @Post('otp/send')
-  @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60000, limit: 5 } })
-  @ApiOperation({
-    summary: 'SMS orqali OTP tasdiqlash kodi yuborish',
-    description: 'Telefon raqamiga 6 xonali tasdiqlash kodini yuboradi.',
-  })
-  @ApiResponse({ status: 200, description: 'SMS kodi muvaffaqiyatli yuborildi' })
-  @ResponseMessage('auth.otp_sent')
-  async sendOtp(@Body() dto: SendOtpDto) {
-    return this.authService.sendOtp(dto);
-  }
-
-  @Public()
-  @Post('otp/verify')
-  @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { ttl: 60000, limit: 10 } })
-  @ApiOperation({
-    summary: 'OTP kodini tekshirish',
-    description: 'SMS orqali kelgan tasdiqlash kodining toʻgʻriligini tekshiradi.',
-  })
-  @ApiResponse({ status: 200, description: 'OTP kodi tasdiqlandi' })
-  @ResponseMessage('common.success')
-  async verifyOtp(@Body() dto: VerifyOtpDto) {
-    return this.authService.verifyOtp(dto);
-  }
-
-  @Public()
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Yangi foydalanuvchini roʻyxatdan oʻtkazish',
-    description: 'Xaridor yoki Diler sifatida roʻyxatdan oʻtish.',
+    summary: 'Yangi diler va owner yaratish',
+    description: 'Yangi avtosalon va uning egasini roʻyxatdan oʻtkazish.',
   })
-  @ApiResponse({ status: 201, description: 'Foydalanuvchi muvaffaqiyatli yaratildi' })
-  @ResponseMessage('auth.registered_success')
+  @ApiResponse({
+    status: 201,
+    description: 'Muvaffaqiyatli roʻyxatdan oʻtildi',
+  })
   async register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
@@ -75,11 +47,15 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Tizimga kirish (Login)',
-    description: 'Telefon raqam va parol orqali tizimga kirish.',
+    summary: 'Tizimga kirish',
+    description: 'Telefon raqam va 4 xonali PIN orqali tizimga kirish.',
   })
   @ApiResponse({ status: 200, description: 'Muvaffaqiyatli kirildi' })
-  @ResponseMessage('auth.login_success')
+  @ApiResponse({ status: 401, description: 'Telefon yoki parol notoʻgʻri' })
+  @ApiResponse({
+    status: 429,
+    description: '5 ta xato urinishdan soʻng 15 daqiqa blok',
+  })
   async login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
   }
@@ -88,13 +64,22 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'JWT tokenni yangilash (Refresh Token)',
-    description: 'Eski refresh token evaziga yangi access va refresh token juftligini oladi.',
+    summary: 'Yangi access token olish',
+    description:
+      'Refresh token evaziga yangi access va refresh token juftligini oladi.',
   })
-  @ApiResponse({ status: 200, description: 'Token muvaffaqiyatli yangilandi' })
-  @ResponseMessage('auth.token_refreshed')
-  async refreshToken(@Body() dto: RefreshTokenDto) {
-    return this.authService.refreshToken(dto);
+  async refresh(@Body() dto: RefreshDto) {
+    return this.authService.refresh(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('JWT-auth')
+  @Get('me')
+  @ApiOperation({
+    summary: 'Joriy foydalanuvchi maʼlumotlari',
+  })
+  async getMe(@CurrentUser('id') userId: number) {
+    return this.authService.getMe(userId);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -102,23 +87,27 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Tizimdan chiqish (Logout)',
-    description: 'Foydalanuvchining refresh tokenini bekor qiladi.',
+    summary: 'Tizimdan chiqish',
   })
-  @ApiResponse({ status: 200, description: 'Tizimdan chiqildi' })
-  @ResponseMessage('auth.logout_success')
-  async logout(@CurrentUser('id') userId: string) {
-    return this.authService.logout(userId);
+  async logout(
+    @CurrentUser('id') userId: number,
+    @Body('refresh_token') refreshToken?: string,
+    @Body('device_token') deviceToken?: string,
+  ) {
+    return this.authService.logout(userId, refreshToken, deviceToken);
   }
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
-  @Get('me')
+  @Put('password')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Joriy foydalanuvchi profili',
-    description: 'JWT token egasining profil maʼlumotlarini qaytaradi.',
+    summary: 'PIN kodni oʻzgartirish',
   })
-  async getMe(@CurrentUser() user: any) {
-    return user;
+  async changePassword(
+    @CurrentUser('id') userId: number,
+    @Body() dto: ChangePasswordDto,
+  ) {
+    return this.authService.changePassword(userId, dto);
   }
 }

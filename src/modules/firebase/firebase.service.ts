@@ -25,7 +25,6 @@ export class FirebaseService implements OnModuleInit {
 
       const fb = this.configService.firebase;
 
-      // Method 1: Inline service account JSON string
       if (fb.serviceAccountJson) {
         const credentials = JSON.parse(fb.serviceAccountJson);
         this.firebaseApp = initializeApp({
@@ -35,7 +34,6 @@ export class FirebaseService implements OnModuleInit {
         return;
       }
 
-      // Method 2: Service account JSON file path
       if (fb.serviceAccountPath && fs.existsSync(fb.serviceAccountPath)) {
         this.firebaseApp = initializeApp({
           credential: cert(fb.serviceAccountPath),
@@ -44,7 +42,6 @@ export class FirebaseService implements OnModuleInit {
         return;
       }
 
-      // Method 3: Direct env parameters
       if (fb.projectId && fb.clientEmail && fb.privateKey) {
         this.firebaseApp = initializeApp({
           credential: cert({
@@ -65,30 +62,57 @@ export class FirebaseService implements OnModuleInit {
     }
   }
 
-  async sendPushNotification(
-    fcmToken: string,
+  async sendMulticast(
+    tokens: string[],
     title: string,
     body: string,
     data?: Record<string, string>,
-  ): Promise<boolean> {
+  ): Promise<string[]> {
+    if (!tokens || tokens.length === 0) return [];
+
     if (!this.firebaseApp) {
       this.logger.log(
-        `[MOCK FCM] Token: ${fcmToken.slice(0, 15)}... | Title: "${title}" | Body: "${body}"`,
+        `[MOCK FCM MULTICAST] ${tokens.length} ta qurilmaga: "${title}" - "${body}"`,
       );
-      return true;
+      return [];
     }
 
     try {
       const messaging = getMessaging(this.firebaseApp);
-      await messaging.send({
-        token: fcmToken,
+      const stringData: Record<string, string> = {};
+      if (data) {
+        for (const [k, v] of Object.entries(data)) {
+          stringData[k] = String(v);
+        }
+      }
+
+      const response = await messaging.sendEachForMulticast({
+        tokens,
         notification: { title, body },
-        data: data || {},
+        data: stringData,
+        android: {
+          priority: 'high',
+          notification: { channelId: 'reminders' },
+        },
       });
-      return true;
+
+      const invalidTokens: string[] = [];
+      response.responses.forEach((resp, idx) => {
+        if (!resp.success && resp.error) {
+          const code = resp.error.code;
+          if (
+            code === 'messaging/registration-token-not-registered' ||
+            code === 'messaging/invalid-registration-token'
+          ) {
+            invalidTokens.push(tokens[idx]);
+          }
+        }
+      });
+
+      return invalidTokens;
     } catch (error: any) {
-      this.logger.warn(`[FCM Error] Push xabarnoma yuborilmadi: ${error.message}`);
-      return false;
+      this.logger.warn(`[FCM Multicast Error]: ${error.message}`);
+      return [];
     }
   }
 }

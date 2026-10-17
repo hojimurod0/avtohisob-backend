@@ -1,0 +1,207 @@
+import { formatDateString } from './tashkent-date.helper.js';
+
+export const UZBEK_MONTH_NAMES: Record<string, string> = {
+  '01': 'Yanvar',
+  '02': 'Fevral',
+  '03': 'Mart',
+  '04': 'Aprel',
+  '05': 'May',
+  '06': 'Iyun',
+  '07': 'Iyul',
+  '08': 'Avgust',
+  '09': 'Sentyabr',
+  '10': 'Oktyabr',
+  '11': 'Noyabr',
+  '12': 'Dekabr',
+};
+
+/**
+ * Returns Uzbek month name by month number ("01" -> "Yanvar", 11 -> "Noyabr")
+ */
+export function getUzbekMonthName(month: string | number): string {
+  const key = String(month).padStart(2, '0');
+  return UZBEK_MONTH_NAMES[key] || '';
+}
+
+/**
+ * Formats number or bigint with space separators (e.g. 15000000 -> "15 000 000")
+ */
+export function formatNumber(amount: number | bigint): string {
+  return Number(amount)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+/**
+ * Formats money with space separators and "so'm" suffix (e.g. 15000000 -> "15 000 000 so'm")
+ */
+export function formatMoney(amount: number | bigint): string {
+  const parts = Number(amount)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `${parts} so'm`;
+}
+
+/**
+ * Normalizes vehicle license plate number by removing all whitespace and converting to uppercase
+ * e.g., "01 A 123 AA" -> "01A123AA"
+ */
+export function normalizePlate(plate: string | null | undefined): string {
+  if (!plate) return '';
+  return plate.replace(/\s+/g, '').toUpperCase();
+}
+
+/**
+ * Normalizes phone number into international standard e.g. "+998901234567"
+ */
+export function normalizePhone(phone: string | null | undefined): string {
+  if (!phone) return '';
+
+  const digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('998') && digits.length === 12) {
+    return `+${digits}`;
+  }
+
+  if (digits.length === 9) {
+    return `+998${digits}`;
+  }
+
+  return phone.startsWith('+') ? phone : `+${digits}`;
+}
+
+/**
+ * Formats phone number for display e.g. "+998 90 123 45 67"
+ */
+export function formatPhone(phone: string | null | undefined): string {
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+
+  if (digits.length === 12 && digits.startsWith('998')) {
+    return `+${digits.slice(0, 3)} ${digits.slice(3, 5)} ${digits.slice(5, 8)} ${digits.slice(8, 10)} ${digits.slice(10, 12)}`;
+  }
+
+  return phone;
+}
+
+/**
+ * Formats sequential dealership receipt counter into standard "KVT-000031"
+ */
+export function formatReceiptNumber(counter: number): string {
+  return `KVT-${String(counter).padStart(6, '0')}`;
+}
+
+export interface SaleReportParams {
+  dealershipName: string;
+  saleDate: string; // "DD.MM.YYYY"
+  buyerName: string;
+  buyerPhone?: string | null;
+  carModel: string;
+  carYear: number;
+  carPlate: string;
+  isPlan: boolean;
+  months?: number;
+  price: number | bigint;
+  downPayment?: number | bigint;
+  monthlyPayment?: number | bigint;
+  remaining?: number | bigint;
+}
+
+/**
+ * Generates ready-to-send sale summary text (for SMS, Telegram or accountant report)
+ * Matches Technical Specification Section 8
+ */
+export function generateSaleReportText(p: SaleReportParams): string {
+  const typeText = p.isPlan ? `Nasiya, ${p.months || 0} oy` : 'Naqd';
+  const phoneText = p.buyerPhone ? `, ${formatPhone(p.buyerPhone)}` : '';
+
+  let text = `Yangi sotuv — ${p.dealershipName}\n`;
+  text += `Sana: ${p.saleDate}\n`;
+  text += `Xaridor: ${p.buyerName}${phoneText}\n`;
+  text += `Mashina: ${p.carModel}, ${p.carYear}, ${p.carPlate}\n`;
+  text += `Toʻlov: ${typeText}\n`;
+  text += `Narxi: ${formatMoney(p.price)}\n`;
+
+  if (p.isPlan) {
+    text += `Boshlangʻich: ${formatMoney(p.downPayment ?? 0)}\n`;
+    text += `Har oy: ${formatMoney(p.monthlyPayment ?? 0)}\n`;
+    text += `Qoldiq: ${formatMoney(p.remaining ?? 0)}`;
+  }
+
+  return text;
+}
+
+export interface RawPayment {
+  id: number;
+  saleId: number;
+  date: Date | string;
+  amount: bigint | number | any;
+  kind: string | any;
+  method: string | any;
+  note?: string | null;
+  currency?: string | null;
+  exchangeRate?: unknown;
+  contractAmount?: bigint | number | any;
+  receiptNumber?: string | null;
+  isVoided?: boolean;
+  voidReason?: string | null;
+  voidedAt?: Date | string | null;
+  createdAt: Date | string;
+}
+
+/**
+ * Normalizes payment record into standard API response format
+ */
+export function formatPaymentItem(p: RawPayment) {
+  return {
+    id: p.id,
+    sale_id: p.saleId,
+    date: formatDateString(p.date),
+    amount: Number(p.amount),
+    kind: String(p.kind).toLowerCase(),
+    method: String(p.method).toLowerCase(),
+    note: p.note ?? null,
+    currency: p.currency ?? 'UZS',
+    exchange_rate: Number(p.exchangeRate ?? 1),
+    contract_amount:
+      p.contractAmount !== null && p.contractAmount !== undefined
+        ? Number(p.contractAmount)
+        : null,
+    receipt_number: p.receiptNumber ?? null,
+    is_voided: Boolean(p.isVoided),
+    void_reason: p.voidReason ?? null,
+    voided_at: p.voidedAt ?? null,
+    created_at: p.createdAt,
+  };
+}
+
+export interface OverdueSaleSource {
+  id: number;
+  buyerName: string;
+  buyerPhone: string;
+  car: { model: string; plate: string };
+  promiseDate?: Date | string | null;
+}
+
+/**
+ * Normalizes an overdue debtor item for debtors and reports
+ */
+export function formatOverdueItem(
+  sale: OverdueSaleSource,
+  amount: number,
+  overdueDays: number,
+) {
+  return {
+    sale_id: sale.id,
+    buyer_name: sale.buyerName,
+    buyer_phone: sale.buyerPhone,
+    car: {
+      model: sale.car.model,
+      plate: sale.car.plate,
+    },
+    amount,
+    overdue_days: overdueDays,
+    promise_date: sale.promiseDate ? formatDateString(sale.promiseDate) : null,
+  };
+}
+
+

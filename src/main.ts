@@ -13,7 +13,6 @@ import { AppConfigService } from './config/app-config.service.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
-import { I18nService } from './common/i18n/i18n.service.js';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -35,10 +34,19 @@ async function bootstrap() {
 
   // CORS
   const allowedOrigins = configService.server.allowedOrigins;
+
   app.enableCors({
     origin: allowedOrigins,
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    credentials: allowedOrigins !== '*',
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'Accept-Language',
+      'accept-language',
+      'X-Requested-With',
+    ],
   });
 
   // Static files serving (/uploads/)
@@ -70,14 +78,13 @@ async function bootstrap() {
 
   // Global Interceptors and Filters
   const reflector = app.get(Reflector);
-  const i18nService = app.get(I18nService);
 
   app.useGlobalInterceptors(
     new LoggingInterceptor(),
-    new TransformInterceptor(reflector, i18nService),
+    new TransformInterceptor(reflector),
   );
 
-  app.useGlobalFilters(new HttpExceptionFilter(i18nService));
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   // Swagger Documentation
   const port = configService.server.port;

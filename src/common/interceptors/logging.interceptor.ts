@@ -23,6 +23,7 @@ export class LoggingInterceptor implements NestInterceptor {
         const res = context.switchToHttp().getResponse();
         const statusCode = res.statusCode;
         const delay = Date.now() - now;
+
         this.logger.log(
           `${method} ${originalUrl} ${statusCode} - ${delay}ms [IP: ${ip}] [Agent: ${userAgent}]`,
         );

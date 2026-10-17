@@ -1,24 +1,30 @@
-import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { CacheModule } from '@nestjs/cache-manager';
-import { ConfigModule } from './config/config.module.js';
-import { AppConfigService } from './config/app-config.service.js';
-import { PrismaModule } from './modules/prisma/prisma.module.js';
+import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { CommonModule } from './common/common.module.js';
+import { AppConfigService } from './config/app-config.service.js';
+import { ConfigModule } from './config/config.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
+import { CarsModule } from './modules/cars/cars.module.js';
+import { ClientsModule } from './modules/clients/clients.module.js';
+import { DevicesModule } from './modules/devices/devices.module.js';
 import { FirebaseModule } from './modules/firebase/firebase.module.js';
 import { HealthModule } from './modules/health/health.module.js';
-import { AuthModule } from './modules/auth/auth.module.js';
-import { UserModule } from './modules/user/user.module.js';
-import { BrandModule } from './modules/brand/brand.module.js';
-import { DealerModule } from './modules/dealer/dealer.module.js';
-import { CarListingModule } from './modules/car-listing/car-listing.module.js';
-import { InquiryModule } from './modules/inquiry/inquiry.module.js';
-import { ReviewModule } from './modules/review/review.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { PaymentsModule } from './modules/payments/payments.module.js';
+import { PrismaModule } from './modules/prisma/prisma.module.js';
+import { ReportsModule } from './modules/reports/reports.module.js';
+import { SalesModule } from './modules/sales/sales.module.js';
+import { SettingsModule } from './modules/settings/settings.module.js';
+import { SyncModule } from './modules/sync/sync.module.js';
+import { UsersModule } from './modules/users/users.module.js';
+import { Module } from '@nestjs/common';
 
 @Module({
   imports: [
     ConfigModule,
+    ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [AppConfigService],
@@ -43,12 +49,16 @@ import { ReviewModule } from './modules/review/review.module.js';
     FirebaseModule,
     HealthModule,
     AuthModule,
-    UserModule,
-    BrandModule,
-    DealerModule,
-    CarListingModule,
-    InquiryModule,
-    ReviewModule,
+    UsersModule,
+    CarsModule,
+    SalesModule,
+    PaymentsModule,
+    ClientsModule,
+    ReportsModule,
+    SettingsModule,
+    DevicesModule,
+    NotificationsModule,
+    SyncModule,
   ],
   controllers: [],
   providers: [

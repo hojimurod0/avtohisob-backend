@@ -1,7 +1,23 @@
-import { Injectable } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import {
+  Injectable,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { AppConfigService } from '../../config/app-config.service.js';
-import { JwtPayload } from '../interfaces/common.interface.js';
+
+export interface TokenPayload {
+  sub: number;
+  phone: string;
+  role: string;
+  dealership_id: number;
+}
+
+export interface AuthTokens {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+}
 
 @Injectable()
 export class TokenService {
@@ -10,37 +26,75 @@ export class TokenService {
     private readonly configService: AppConfigService,
   ) {}
 
-  generateAccessToken(payload: JwtPayload): string {
-    return this.jwtService.sign(payload, {
-      secret: this.configService.jwt.accessTokenSecret,
-      expiresIn: this.configService.jwt.accessTokenExpiresIn as any,
-    });
+  async generateAccessToken(payload: TokenPayload): Promise<string> {
+    try {
+      const expiresIn = this.configService.jwt
+        .accessTokenExpiresIn as JwtSignOptions['expiresIn'];
+
+      return await this.jwtService.signAsync(payload, {
+        secret: this.configService.jwt.accessTokenSecret,
+        expiresIn,
+      });
+    } catch (error: any) {
+      throw new InternalServerErrorException(
+        `Access tokenni yaratishda xatolik: ${error.message}`,
+      );
+    }
   }
 
-  generateRefreshToken(payload: JwtPayload): {
-    token: string;
-    expiresAt: Date;
-  } {
-    const token = this.jwtService.sign(payload, {
-      secret: this.configService.jwt.refreshTokenSecret,
-      expiresIn: this.configService.jwt.refreshTokenExpiresIn as any,
-    });
+  async generateRefreshToken(payload: TokenPayload): Promise<string> {
+    try {
+      const expiresIn = this.configService.jwt
+        .refreshTokenExpiresIn as JwtSignOptions['expiresIn'];
 
-    const days = this.configService.jwt.refreshTokenExpiresDays || 30;
-    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-
-    return { token, expiresAt };
+      return await this.jwtService.signAsync(payload, {
+        secret: this.configService.jwt.refreshTokenSecret,
+        expiresIn,
+      });
+    } catch (error: any) {
+      throw new InternalServerErrorException(
+        `Refresh tokenni yaratishda xatolik: ${error.message}`,
+      );
+    }
   }
 
-  verifyAccessToken(token: string): Promise<JwtPayload> {
-    return this.jwtService.verifyAsync(token, {
-      secret: this.configService.jwt.accessTokenSecret,
-    });
+  async generateTokens(payload: TokenPayload): Promise<AuthTokens> {
+    const accessToken = await this.generateAccessToken(payload);
+    const refreshToken = await this.generateRefreshToken(payload);
+
+    const expiresInSeconds = this.configService.parseDurationToSeconds(
+      this.configService.jwt.accessTokenExpiresIn,
+      86400,
+    );
+
+    return {
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      expires_in: expiresInSeconds,
+    };
   }
 
-  verifyRefreshToken(token: string): Promise<JwtPayload> {
-    return this.jwtService.verifyAsync(token, {
-      secret: this.configService.jwt.refreshTokenSecret,
-    });
+  async verifyAccessToken(token: string): Promise<TokenPayload> {
+    try {
+      return await this.jwtService.verifyAsync<TokenPayload>(token, {
+        secret: this.configService.jwt.accessTokenSecret,
+      });
+    } catch {
+      throw new UnauthorizedException(
+        'Access token yaroqsiz yoki muddati oʻtgan',
+      );
+    }
+  }
+
+  async verifyRefreshToken(token: string): Promise<TokenPayload> {
+    try {
+      return await this.jwtService.verifyAsync<TokenPayload>(token, {
+        secret: this.configService.jwt.refreshTokenSecret,
+      });
+    } catch {
+      throw new UnauthorizedException(
+        'Refresh token yaroqsiz yoki muddati oʻtgan',
+      );
+    }
   }
 }
