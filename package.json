@@ -78,5 +78,15 @@
   },
   "prisma": {
     "seed": "node --experimental-strip-types prisma/seed.ts"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@firebase/util",
+      "@prisma/engines",
+      "@scarf/scarf",
+      "bcrypt",
+      "prisma",
+      "protobufjs"
+    ]
   }
 }
