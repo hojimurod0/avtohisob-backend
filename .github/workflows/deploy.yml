@@ -1,0 +1,69 @@
+name: Avto diller backend Production CI/CD
+
+on:
+  push:
+    branches:
+      - production
+      - main
+
+concurrency:
+  group: avto-diller-production-deployment
+  cancel-in-progress: true
+
+jobs:
+  # 1-BOSQICH: CI (Continuous Integration)
+  build-and-test:
+    name: Build & Code Verification
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repozitoriyani yuklab olish (Checkout)
+        uses: actions/checkout@v4
+
+      - name: pnpm paket boshqaruvchisini sozlash
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Node.js muhitini o'rnatish
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Bog'liqliklarni o'rnatish (pnpm install)
+        run: pnpm install --frozen-lockfile
+
+      - name: Prisma Client generatsiya qilish
+        run: pnpm run prisma:generate
+
+      - name: Loyihani build qilish (nest build)
+        run: pnpm run build
+
+  # 2-BOSQICH: CD (Continuous Deployment)
+  deploy:
+    name: Deploy to Production Server
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/production' || github.ref == 'refs/heads/main'
+
+    steps:
+      - name: SSH orqali serverga ulanish va avtomatik yangilash
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          script_stop: true
+          script: |
+            echo ">> [DEPLOY] Serverda Avto Diller Backend avtomatik yangilanishi boshlandi..."
+            cd ${{ secrets.PROJECT_PATH }}
+            git pull origin main
+            pnpm install --frozen-lockfile
+            pnpm run prisma:generate
+            pnpm run prisma:deploy
+            pnpm run build
+            pm2 restart ecosystem.config.cjs --env production
+            echo ">> [DEPLOY] Avto Diller Backend muvaffaqiyatli ishga tushirildi!"

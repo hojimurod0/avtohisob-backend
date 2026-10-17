@@ -1,0 +1,241 @@
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  CacheConfig,
+  DatabaseConfig,
+  Environment,
+  FirebaseConfig,
+  JwtConfig,
+  OtpConfig,
+  ServerConfig,
+  SmsConfig,
+  ThrottlerConfig,
+} from './app-config.interface.js';
+
+@Injectable()
+export class AppConfigService {
+  private readonly logger = new Logger(AppConfigService.name);
+
+  // Cached configuration objects for high-performance zero-overhead access
+  private readonly _server: ServerConfig;
+  private readonly _database: DatabaseConfig;
+  private readonly _jwt: JwtConfig;
+  private readonly _otp: OtpConfig;
+  private readonly _sms: SmsConfig;
+  private readonly _throttler: ThrottlerConfig;
+  private readonly _cache: CacheConfig;
+  private readonly _firebase: FirebaseConfig;
+
+  constructor() {
+    const rawEnv = (process.env.NODE_ENV || 'development').toLowerCase();
+    const nodeEnv: Environment =
+      rawEnv === 'production'
+        ? 'production'
+        : rawEnv === 'test'
+          ? 'test'
+          : 'development';
+
+    const isDev = nodeEnv === 'development';
+    const isProd = nodeEnv === 'production';
+
+    // 1. Server Configuration
+    const port = this.getNumber('PORT', 4000);
+    const rawAllowedOrigins = process.env.ALLOWED_ORIGINS?.trim();
+    const allowedOrigins =
+      rawAllowedOrigins && rawAllowedOrigins !== '*'
+        ? rawAllowedOrigins.split(',').map((origin) => origin.trim())
+        : '*';
+
+    const rawAppUrl = (process.env.APP_URL || process.env.DOMAIN)?.trim();
+    const appUrl = rawAppUrl
+      ? (rawAppUrl.startsWith('http')
+          ? rawAppUrl
+          : `https://${rawAppUrl}`
+        ).replace(/\/+$/, '')
+      : isProd
+        ? 'https://api.avtodiller.uz'
+        : `http://localhost:${port}`;
+
+    this._server = {
+      port,
+      nodeEnv,
+      isDev,
+      isProd,
+      appUrl,
+      allowedOrigins,
+    };
+
+    // 2. Database Configuration
+    const dbUrl =
+      process.env.DATABASE_URL?.trim() ||
+      'postgresql://postgres:postgres@localhost:5432/avto_diller_db?schema=public';
+
+    this._database = {
+      url: dbUrl,
+    };
+
+    // 3. JWT Configuration
+    const accessSecret =
+      process.env.JWT_ACCESS_TOKEN_SECRET_KEY?.trim() ||
+      'avto_diller_super_secure_access_token_secret_key_2026_xyz';
+
+    const accessExpiresIn =
+      process.env.JWT_ACCESS_TOKEN_EXPIRES_IN?.trim() || '1d';
+
+    const refreshSecret =
+      process.env.JWT_REFRESH_TOKEN_SECRET_KEY?.trim() ||
+      'avto_diller_super_secure_refresh_token_secret_key_2026_abc';
+
+    const refreshExpiresIn =
+      process.env.JWT_REFRESH_TOKEN_EXPIRES_IN?.trim() || '30d';
+
+    const refreshExpiresDays = this.getNumber('JWT_REFRESH_TOKEN_DAYS', 30);
+
+    this._jwt = {
+      accessTokenSecret: accessSecret,
+      accessTokenExpiresIn: accessExpiresIn,
+      refreshTokenSecret: refreshSecret,
+      refreshTokenExpiresIn: refreshExpiresIn,
+      refreshTokenExpiresDays: refreshExpiresDays,
+    };
+
+    // 4. OTP Security & Limits Configuration
+    this._otp = {
+      codeLength: this.getNumber('OTP_CODE_LENGTH', 6),
+      maxPerHour: this.getNumber('OTP_MAX_PER_HOUR', 5),
+      maxVerifyAttempts: this.getNumber('OTP_MAX_VERIFY_ATTEMPTS', 5),
+      expiresSeconds: this.getNumber('OTP_EXPIRES_SECONDS', 300),
+      resendIntervalSeconds: this.getNumber('OTP_RESEND_INTERVAL_SECONDS', 60),
+    };
+
+    // 5. SMS Providers Configuration
+    const rawProvider = (process.env.SMS_PROVIDER || 'eskiz')
+      .trim()
+      .toLowerCase();
+
+    const smsProvider: 'eskiz' | 'devsms' =
+      rawProvider === 'devsms' ? 'devsms' : 'eskiz';
+
+    this._sms = {
+      provider: smsProvider,
+      eskizEmail: process.env.ESKIZ_EMAIL?.trim() || '',
+      eskizPassword: process.env.ESKIZ_PASSWORD?.trim() || '',
+      eskizFrom: process.env.ESKIZ_FROM?.trim() || '4546',
+      devsmsToken: process.env.DEVSMS_TOKEN?.trim() || null,
+      devsmsServiceName:
+        process.env.DEVSMS_SERVICE_NAME?.trim() || 'AvtoDiller',
+      devsmsFrom: process.env.DEVSMS_FROM?.trim() || '4546',
+    };
+
+    // 6. Throttler / Rate Limit Configuration
+    this._throttler = {
+      ttl: this.getNumber('THROTTLE_TTL', 60000),
+      limit: this.getNumber('THROTTLE_LIMIT', 100),
+    };
+
+    // 7. Caching Configuration
+    this._cache = {
+      ttl: this.getNumber('CACHE_TTL', 60000),
+    };
+
+    // 8. Firebase Configuration
+    this._firebase = {
+      projectId: process.env.FIREBASE_PROJECT_ID?.trim() || '',
+      clientEmail: process.env.FIREBASE_CLIENT_EMAIL?.trim() || '',
+      privateKey: (process.env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
+      serviceAccountPath:
+        process.env.FIREBASE_SERVICE_ACCOUNT_PATH?.trim() || '',
+      serviceAccountJson:
+        process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() || '',
+    };
+  }
+
+  get server(): ServerConfig {
+    return this._server;
+  }
+
+  get database(): DatabaseConfig {
+    return this._database;
+  }
+
+  get jwt(): JwtConfig {
+    return this._jwt;
+  }
+
+  get otp(): OtpConfig {
+    return this._otp;
+  }
+
+  get sms(): SmsConfig {
+    return this._sms;
+  }
+
+  get throttler(): ThrottlerConfig {
+    return this._throttler;
+  }
+
+  get cache(): CacheConfig {
+    return this._cache;
+  }
+
+  get firebase(): FirebaseConfig {
+    return this._firebase;
+  }
+
+  /**
+   * Helper: Read string from environment with fallback
+   */
+  getString(key: string, defaultValue = ''): string {
+    const val = process.env[key];
+    return val !== undefined && val !== null && val.trim() !== ''
+      ? val.trim()
+      : defaultValue;
+  }
+
+  /**
+   * Helper: Read number from environment with fallback
+   */
+  getNumber(key: string, defaultValue = 0): number {
+    const val = process.env[key];
+    if (val === undefined || val === null || val.trim() === '') {
+      return defaultValue;
+    }
+    const parsed = Number(val);
+    return isNaN(parsed) ? defaultValue : parsed;
+  }
+
+  /**
+   * Helper: Read boolean from environment with fallback
+   */
+  getBoolean(key: string, defaultValue = false): boolean {
+    const val = process.env[key];
+    if (val === undefined || val === null || val.trim() === '') {
+      return defaultValue;
+    }
+    const lower = val.trim().toLowerCase();
+    return lower === 'true' || lower === '1' || lower === 'yes';
+  }
+
+  /**
+   * Helper: Parse duration string (e.g., '15m', '1h', '7d', '30s') to seconds
+   */
+  parseDurationToSeconds(duration: string, fallbackSeconds = 3600): number {
+    if (!duration || typeof duration !== 'string') return fallbackSeconds;
+    const match = duration.match(/^(\d+)([smhd])$/i);
+    if (!match) return fallbackSeconds;
+    const value = parseInt(match[1], 10);
+    const unit = match[2].toLowerCase();
+
+    switch (unit) {
+      case 's':
+        return value;
+      case 'm':
+        return value * 60;
+      case 'h':
+        return value * 3600;
+      case 'd':
+        return value * 86400;
+      default:
+        return fallbackSeconds;
+    }
+  }
+}

@@ -1,0 +1,291 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  BUYER
+  DEALER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum CarBodyType {
+  SEDAN
+  SUV
+  CROSSOVER
+  HATCHBACK
+  COUPE
+  MINIVAN
+  PICKUP
+  OTHER
+}
+
+enum FuelType {
+  PETROL
+  DIESEL
+  GAS
+  ELECTRIC
+  HYBRID
+}
+
+enum Transmission {
+  MANUAL
+  AUTOMATIC
+  ROBOT
+  CVT
+}
+
+enum DriveType {
+  FWD
+  RWD
+  AWD
+  FOUR_WD
+}
+
+enum CarCondition {
+  NEW
+  USED
+}
+
+enum ListingStatus {
+  DRAFT
+  PENDING
+  ACTIVE
+  SOLD
+  REJECTED
+  ARCHIVED
+}
+
+enum InquiryType {
+  GENERAL
+  TEST_DRIVE
+  PRICE_OFFER
+}
+
+enum InquiryStatus {
+  PENDING
+  CONTACTED
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id           String         @id @default(uuid())
+  phone        String         @unique
+  email        String?        @unique
+  password     String?
+  fullName     String?
+  avatar       String?
+  role         UserRole       @default(BUYER)
+  status       UserStatus     @default(ACTIVE)
+  fcmToken     String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  refreshTokens RefreshToken[]
+  dealerProfile Dealer?
+  listings      CarListing[]
+  favorites     FavoriteCar[]
+  inquiries     Inquiry[]
+  reviews       Review[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model OtpCode {
+  id        String   @id @default(uuid())
+  phone     String
+  code      String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+  @@map("otp_codes")
+}
+
+model Dealer {
+  id          String       @id @default(uuid())
+  userId      String       @unique
+  name        String
+  slug        String       @unique
+  description String?
+  logo        String?
+  banner      String?
+  phone       String
+  email       String?
+  website     String?
+  city        String
+  address     String
+  latitude    Float?
+  longitude   Float?
+  verified    Boolean      @default(false)
+  rating      Float        @default(0)
+  reviewCount Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listings CarListing[]
+  reviews  Review[]
+
+  @@map("dealers")
+}
+
+model CarBrand {
+  id        String     @id @default(uuid())
+  name      String     @unique
+  slug      String     @unique
+  logo      String?
+  createdAt DateTime   @default(now())
+
+  models   CarModel[]
+  listings CarListing[]
+
+  @@map("car_brands")
+}
+
+model CarModel {
+  id        String      @id @default(uuid())
+  brandId   String
+  name      String
+  slug      String
+  bodyType  CarBodyType @default(SEDAN)
+  createdAt DateTime    @default(now())
+
+  brand    CarBrand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  listings CarListing[]
+
+  @@unique([brandId, slug])
+  @@map("car_models")
+}
+
+model CarListing {
+  id           String        @id @default(uuid())
+  userId       String
+  dealerId     String?
+  brandId      String
+  modelId      String
+  title        String
+  vin          String?
+  year         Int
+  mileage      Int
+  price        Float
+  currency     String        @default("USD")
+  color        String
+  fuelType     FuelType      @default(PETROL)
+  transmission Transmission  @default(AUTOMATIC)
+  driveType    DriveType     @default(FWD)
+  condition    CarCondition  @default(USED)
+  city         String
+  description  String?
+  features     String[]      @default([])
+  status       ListingStatus @default(ACTIVE)
+  viewCount    Int           @default(0)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dealer    Dealer?       @relation(fields: [dealerId], references: [id], onDelete: SetNull)
+  brand     CarBrand      @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  model     CarModel      @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  images    CarImage[]
+  favorites FavoriteCar[]
+  inquiries Inquiry[]
+
+  @@index([brandId])
+  @@index([modelId])
+  @@index([city])
+  @@index([price])
+  @@index([year])
+  @@index([status])
+  @@map("car_listings")
+}
+
+model CarImage {
+  id        String   @id @default(uuid())
+  listingId String
+  url       String
+  isPrimary Boolean  @default(false)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  listing CarListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId])
+  @@map("car_images")
+}
+
+model FavoriteCar {
+  id        String   @id @default(uuid())
+  userId    String
+  listingId String
+  createdAt DateTime @default(now())
+
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing CarListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, listingId])
+  @@map("favorite_cars")
+}
+
+model Inquiry {
+  id            String        @id @default(uuid())
+  listingId     String
+  userId        String?
+  name          String
+  phone         String
+  message       String?
+  type          InquiryType   @default(GENERAL)
+  status        InquiryStatus @default(PENDING)
+  testDriveDate DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user    User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  listing CarListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId])
+  @@index([userId])
+  @@map("inquiries")
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  userId    String
+  dealerId  String?
+  rating    Int      @default(5)
+  comment   String
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dealer Dealer? @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+
+  @@index([dealerId])
+  @@map("reviews")
+}
