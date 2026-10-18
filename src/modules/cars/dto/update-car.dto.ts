@@ -18,7 +18,7 @@ export class UpdateCarDto {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(1980)
+  @Min(1950)
   @Max(new Date().getFullYear() + 1)
   year?: number;
 

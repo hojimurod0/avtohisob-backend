@@ -69,7 +69,7 @@ async function bootstrap() {
     new ValidationPipe({
       whitelist: true,
       transform: true,
-      forbidNonWhitelisted: true,
+      forbidNonWhitelisted: false,
       transformOptions: {
         enableImplicitConversion: true,
       },
@@ -111,6 +111,17 @@ async function bootstrap() {
         in: 'header',
       },
       'JWT-auth',
+    )
+    .addBearerAuth(
+      {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        name: 'Authorization',
+        description: 'JWT tokenni kiriting (masalan: Bearer <access_token>)',
+        in: 'header',
+      },
+      'JWT',
     )
     .build();
 

@@ -19,12 +19,26 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: TokenPayload) {
+    const rawSub = (payload as any)?.sub;
+    const subStr = typeof rawSub === 'string' ? rawSub : String(rawSub || '');
+
+    // Agar token eski int ID bo'lsa (masalan 1) yoki bo'sh bo'lsa, toza 401 qaytaramiz
+    if (!subStr || /^\d+$/.test(subStr)) {
+      throw new UnauthorizedException({
+        code: 'TOKEN_OUTDATED',
+        message: 'Kirish sessiyasi eskirgan. Iltimos, qayta tizimga kiring',
+      });
+    }
+
     const dealership = await this.prismaService.dealership.findUnique({
-      where: { id: payload.sub },
+      where: { id: subStr },
     });
 
     if (!dealership || !dealership.isActive) {
-      throw new UnauthorizedException('Diler topilmadi yoki faol emas');
+      throw new UnauthorizedException({
+        code: 'DEALERSHIP_NOT_FOUND',
+        message: 'Diler topilmadi yoki faol emas',
+      });
     }
 
     return {

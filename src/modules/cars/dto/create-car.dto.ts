@@ -19,7 +19,7 @@ export class CreateCarDto {
   @IsNotEmpty({ message: 'Yili kiritilishi shart' })
   @Type(() => Number)
   @IsInt({ message: 'Yil butun son boʻlishi kerak' })
-  @Min(1980, { message: 'Yil 1980 dan kichik boʻlmasligi kerak' })
+  @Min(1950, { message: 'Yil 1950 dan kichik boʻlmasligi kerak' })
   @Max(new Date().getFullYear() + 1, { message: 'Kelgusi yildan katta boʻlmasligi kerak' })
   year!: number;
 

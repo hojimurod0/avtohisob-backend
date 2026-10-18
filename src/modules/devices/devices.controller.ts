@@ -19,7 +19,7 @@ import { DevicesService } from './devices.service.js';
 import { RegisterDeviceDto } from './dto/register-device.dto.js';
 
 @ApiTags('Devices')
-@ApiBearerAuth('JWT')
+@ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
 @Controller('devices')
 export class DevicesController {
