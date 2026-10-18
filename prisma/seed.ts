@@ -9,6 +9,18 @@ const adapter = new PrismaPg({
 
 const prisma = new PrismaClient({ adapter });
 
+// Deterministic UUIDs for demo data
+const DEMO_DEALERSHIP_ID = '11111111-1111-4111-8111-111111111111';
+const CAR1_ID = '22222222-0001-4000-8000-000000000001';
+const CAR2_ID = '22222222-0002-4000-8000-000000000002';
+const CAR3_ID = '22222222-0003-4000-8000-000000000003';
+const CAR4_ID = '22222222-0004-4000-8000-000000000004';
+const CAR5_ID = '22222222-0005-4000-8000-000000000005';
+const SALE1_ID = '33333333-0001-4000-8000-000000000001';
+const SALE2_ID = '33333333-0002-4000-8000-000000000002';
+const PAYMENT1_ID = '44444444-0001-4000-8000-000000000001';
+const PAYMENT2_ID = '44444444-0002-4000-8000-000000000002';
+
 async function main() {
   console.log(
     '>> [SEED] AvtoDiler boshlangʻich demo maʼlumotlarini tozalash va yuklash...',
@@ -29,6 +41,7 @@ async function main() {
   const passwordHash = await bcrypt.hash('7777', 10);
   const dealership = await prisma.dealership.create({
     data: {
+      id: DEMO_DEALERSHIP_ID,
       name: 'Avto Lux',
       phone: '+998940090356',
       passwordHash,
@@ -50,6 +63,7 @@ async function main() {
   // Car 1: Sold (Kia K5)
   const car1 = await prisma.car.create({
     data: {
+      id: CAR1_ID,
       dealershipId: dealership.id,
       model: 'Kia K5 GT-Line',
       year: 2023,
@@ -63,6 +77,7 @@ async function main() {
   // Car 2: Sold (Cobalt - overdue demo)
   const car2 = await prisma.car.create({
     data: {
+      id: CAR2_ID,
       dealershipId: dealership.id,
       model: 'Chevrolet Cobalt',
       year: 2024,
@@ -76,6 +91,7 @@ async function main() {
   // Car 3: In Stock (BYD Song Plus)
   await prisma.car.create({
     data: {
+      id: CAR3_ID,
       dealershipId: dealership.id,
       model: 'BYD Song Plus DM-i',
       year: 2024,
@@ -89,6 +105,7 @@ async function main() {
   // Car 4: In Stock (Gentra)
   await prisma.car.create({
     data: {
+      id: CAR4_ID,
       dealershipId: dealership.id,
       model: 'Chevrolet Gentra',
       year: 2022,
@@ -102,6 +119,7 @@ async function main() {
   // Car 5: In Stock (Elantra)
   await prisma.car.create({
     data: {
+      id: CAR5_ID,
       dealershipId: dealership.id,
       model: 'Hyundai Elantra',
       year: 2023,
@@ -120,6 +138,7 @@ async function main() {
 
   await prisma.sale.create({
     data: {
+      id: SALE1_ID,
       dealershipId: dealership.id,
       carId: car1.id,
       buyerName: 'Ali Valiyev',
@@ -146,6 +165,7 @@ async function main() {
 
   const sale2 = await prisma.sale.create({
     data: {
+      id: SALE2_ID,
       dealershipId: dealership.id,
       carId: car2.id,
       buyerName: 'Abror Toshmatov',
@@ -168,6 +188,7 @@ async function main() {
   // 1. Down payment (30M)
   await prisma.payment.create({
     data: {
+      id: PAYMENT1_ID,
       dealershipId: dealership.id,
       saleId: sale2.id,
       date: twoMonthsAgo,
@@ -181,6 +202,7 @@ async function main() {
   // 2. Partial installment (2.5M of 10M -> 7.5M overdue)
   await prisma.payment.create({
     data: {
+      id: PAYMENT2_ID,
       dealershipId: dealership.id,
       saleId: sale2.id,
       date: oneMonthAgo,
