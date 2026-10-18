@@ -9,6 +9,11 @@ import { SaleSummaryService } from '../../common/services/sale-summary.service.j
 import { FirebaseService } from '../firebase/firebase.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
 import { PromiseDateDto } from './dto/promise-date.dto.js';
+import { GetSalesDto } from './dto/get-sales.dto.js';
+import {
+  parsePagination,
+  buildPaginatedResult,
+} from '../../common/helpers/pagination.helper.js';
 import {
   formatDateDisplay,
   formatDateString,
@@ -163,7 +168,7 @@ export class SalesService {
           carId: dto.car_id,
           buyerName: dto.buyer_name,
           buyerPhone: dto.buyer_phone || '',
-          passportPhoto: dto.passport_photo || '',
+          passportPhoto: (dto as any).passport_photo || '',
           type: (isPlan ? 'PLAN' : 'CASH') as any,
           saleDate,
           price: BigInt(price),
@@ -297,17 +302,20 @@ export class SalesService {
   /**
    * 5.2. GET /sales
    */
-  async getSales(dealershipId: string, status?: string, q?: string) {
+  async getSales(dealershipId: string, query: GetSalesDto = {}) {
+    const today = getTashkentToday();
+    const { page, limit, skip } = parsePagination(query);
+
     const where: any = {
       dealershipId,
     };
 
-    if (status && status.toLowerCase() !== 'all') {
-      where.status = status.toUpperCase() as any;
+    if (query.status && query.status.toLowerCase() !== 'all') {
+      where.status = query.status.toUpperCase() as any;
     }
 
-    if (q && q.trim()) {
-      const search = q.trim();
+    if (query.q && query.q.trim()) {
+      const search = query.q.trim();
       where.OR = [
         { buyerName: { contains: search, mode: 'insensitive' } },
         { buyerPhone: { contains: search } },
@@ -316,18 +324,21 @@ export class SalesService {
       ];
     }
 
-    const sales = await this.prisma.sale.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        car: true,
-        payments: true,
-      },
-    });
+    const [sales, total] = await Promise.all([
+      this.prisma.sale.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          car: true,
+          payments: true,
+        },
+      }),
+      this.prisma.sale.count({ where }),
+    ]);
 
-    const today = getTashkentToday();
-
-    return sales.map((sale) => {
+    const formattedSales = sales.map((sale) => {
       const summary = this.summaryService.calculateSaleSummary(
         sale,
         sale.payments,
@@ -336,6 +347,8 @@ export class SalesService {
 
       return this.formatSale(sale, summary);
     });
+
+    return buildPaginatedResult(formattedSales, total, page, limit);
   }
 
   /**

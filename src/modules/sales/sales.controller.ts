@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiOkResponse,
   ApiOperation,
   ApiQuery,
   ApiTags,
@@ -20,6 +21,8 @@ import { SalesService } from './sales.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
 import { PromiseDateDto } from './dto/promise-date.dto.js';
 import { CancelSaleDto } from './dto/cancel-sale.dto.js';
+import { GetSalesDto } from './dto/get-sales.dto.js';
+import { PaginatedSalesResponseDto } from './dto/sales-response.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
@@ -33,23 +36,19 @@ export class SalesController {
   constructor(private readonly salesService: SalesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Sotuvlar roʻyxati va qidiruv' })
-  @ApiQuery({
-    name: 'status',
-    required: false,
-    description: 'active / closed / cancelled',
+  @ApiOperation({
+    summary: 'Sotuvlar roʻyxati va qidiruv (sahifalangan)',
+    description: 'Barcha sotuvlarni page va limit orqali sahifalab olish.',
   })
-  @ApiQuery({
-    name: 'q',
-    required: false,
-    description: 'Xaridor ismi, tel yoki mashina raqami',
+  @ApiOkResponse({
+    type: PaginatedSalesResponseDto,
+    description: 'Sahifalangan sotuvlar roʻyxati',
   })
   async getSales(
     @CurrentDealershipId() dealershipId: string,
-    @Query('status') status?: string,
-    @Query('q') q?: string,
+    @Query() query: GetSalesDto,
   ) {
-    return this.salesService.getSales(dealershipId, status, q);
+    return this.salesService.getSales(dealershipId, query);
   }
 
   @Post('preview')

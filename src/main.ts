@@ -107,25 +107,52 @@ async function bootstrap() {
         scheme: 'bearer',
         bearerFormat: 'JWT',
         name: 'Authorization',
-        description: 'JWT tokenni kiriting (masalan: Bearer <access_token>)',
+        description: 'JWT access tokenni kiriting (Bearer prefiksi avtomatik qo\'shiladi)',
         in: 'header',
       },
       'JWT-auth',
     )
-    .addBearerAuth(
-      {
-        type: 'http',
-        scheme: 'bearer',
-        bearerFormat: 'JWT',
-        name: 'Authorization',
-        description: 'JWT tokenni kiriting (masalan: Bearer <access_token>)',
-        in: 'header',
-      },
-      'JWT',
-    )
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
+
+  // Swagger dokumentatsiyasini xavfsiz HTTP Basic Auth orqali himoyalash
+  const swaggerUser = process.env.SWAGGER_USER || 'admin';
+  const swaggerPassword = process.env.SWAGGER_PASSWORD || 'avtodiler2026';
+
+  app.use((req: any, res: any, next: () => void) => {
+    const rawPath = req.originalUrl || req.url || '';
+    if (rawPath.startsWith('/api/docs')) {
+      const authHeader = req.headers?.authorization;
+      if (!authHeader || !authHeader.startsWith('Basic ')) {
+        res.setHeader(
+          'WWW-Authenticate',
+          'Basic realm="Avto Diller API Documentation"',
+        );
+
+        return res.status(401).send('Swagger kirish uchun autentifikatsiya talab qilinadi');
+      }
+
+      const credentials = Buffer.from(authHeader.split(' ')[1] || '', 'base64')
+        .toString('utf-8')
+        .split(':');
+      const user = credentials[0];
+      const pass = credentials[1];
+
+      if (user === swaggerUser && pass === swaggerPassword) {
+        return next();
+      }
+
+      res.setHeader(
+        'WWW-Authenticate',
+        'Basic realm="Avto Diller API Documentation"',
+      );
+
+      return res.status(401).send('Login yoki parol noto‘g‘ri');
+    }
+    
+    return next();
+  });
 
   SwaggerModule.setup('api/docs', app, document, {
     customSiteTitle: 'Avto Diller API Dokumentatsiyasi',
@@ -133,6 +160,144 @@ async function bootstrap() {
       persistAuthorization: true,
       filter: true,
     },
+    customCss: `
+      .swagger-ui .try-out {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+      }
+      .swagger-ui .btn-swagger-reset {
+        border: 1px solid #4990e2 !important;
+        color: #4990e2 !important;
+        background-color: transparent !important;
+        font-family: sans-serif !important;
+        font-weight: 700 !important;
+        font-size: 13px !important;
+        padding: 4px 18px !important;
+        border-radius: 4px !important;
+        transition: all 0.2s ease-in-out !important;
+        cursor: pointer !important;
+        line-height: normal !important;
+        box-shadow: none !important;
+      }
+      .swagger-ui .btn-swagger-reset:hover {
+        background-color: #4990e2 !important;
+        color: #ffffff !important;
+        box-shadow: 0 2px 5px rgba(73, 144, 226, 0.3) !important;
+      }
+      .swagger-ui .btn-swagger-reset:active {
+        transform: scale(0.96) !important;
+      }
+    `,
+    customJsStr: `
+      (function() {
+        function attachResetButtons() {
+          var tryOuts = document.querySelectorAll('.swagger-ui .try-out');
+          tryOuts.forEach(function(container) {
+            var cancelBtn = container.querySelector('button.cancel, .try-out__btn.cancel');
+            if (!cancelBtn) {
+              var btns = container.querySelectorAll('button');
+              btns.forEach(function(b) {
+                if (b.textContent && b.textContent.trim().toLowerCase() === 'cancel') {
+                  cancelBtn = b;
+                }
+              });
+            }
+
+            if (cancelBtn) {
+              if (!container.querySelector('.btn-swagger-reset')) {
+                var resetBtn = document.createElement('button');
+                resetBtn.type = 'button';
+                resetBtn.className = 'btn btn-swagger-reset';
+                resetBtn.textContent = 'Reset';
+                resetBtn.title = 'Parametrlarni va natijani tozalash (Reset)';
+                cancelBtn.insertAdjacentElement('afterend', resetBtn);
+              }
+            } else {
+              var existingReset = container.querySelector('.btn-swagger-reset');
+              if (existingReset) {
+                existingReset.remove();
+              }
+            }
+          });
+        }
+
+        document.addEventListener('click', function(e) {
+          var resetBtn = e.target.closest('.btn-swagger-reset');
+          if (!resetBtn) return;
+          e.preventDefault();
+          e.stopPropagation();
+
+          var opblock = resetBtn.closest('.opblock');
+          if (!opblock) return;
+
+          // 1. Javob maydoni (Responses, Curl, Server response) ni tozalash
+          var clearBtn = opblock.querySelector('.responses-wrapper .btn-clear, .btn.btn-clear');
+          if (clearBtn) {
+            clearBtn.click();
+          }
+
+          // 2. Kiritilgan input va textarea maydonlarini tozalash / boshlang'ich qiymatga qaytarish
+          var inputs = opblock.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]), textarea');
+          inputs.forEach(function(input) {
+            var defVal = input.getAttribute('data-default-value') || input.defaultValue || '';
+            var setter = Object.getOwnPropertyDescriptor(
+              input.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
+              'value'
+            );
+            if (setter && setter.set) {
+              setter.set.call(input, defVal);
+            } else {
+              input.value = defVal;
+            }
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+
+          // 3. Select maydonlarini boshlang'ich tanlovga qaytarish
+          var selects = opblock.querySelectorAll('select');
+          selects.forEach(function(select) {
+            if (select.options.length > 0) {
+              select.selectedIndex = 0;
+              select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          });
+
+          // 4. Cancel bosib, 60ms dan so'ng Try it out ni qayta yoqish orqali Swagger UI holatini to'liq yangilash
+          var cancelBtn = opblock.querySelector('button.cancel, .try-out__btn.cancel');
+          if (cancelBtn) {
+            cancelBtn.click();
+            setTimeout(function() {
+              var tryOutBtn = opblock.querySelector('.try-out button, .try-out__btn');
+              if (tryOutBtn && !tryOutBtn.classList.contains('cancel')) {
+                tryOutBtn.click();
+              }
+            }, 60);
+          }
+        });
+
+        // Swagger UI DOM o'zgarishlarini kuzatuvchi MutationObserver
+        var observer = new MutationObserver(function() {
+          attachResetButtons();
+        });
+
+        function initObserver() {
+          var target = document.getElementById('swagger-ui');
+          if (target) {
+            observer.observe(target, { childList: true, subtree: true });
+            attachResetButtons();
+          } else {
+            setTimeout(initObserver, 200);
+          }
+        }
+
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', initObserver);
+        } else {
+          initObserver();
+        }
+      })();
+    `,
   });
 
   await app.listen(port);

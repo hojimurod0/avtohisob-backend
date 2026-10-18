@@ -10,6 +10,11 @@ import { SaleSummaryService } from '../../common/services/sale-summary.service.j
 import { FirebaseService } from '../firebase/firebase.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
 import { VoidPaymentDto } from './dto/void-payment.dto.js';
+import { GetPaymentsDto } from './dto/get-payments.dto.js';
+import {
+  parsePagination,
+  buildPaginatedResult,
+} from '../../common/helpers/pagination.helper.js';
 import {
   formatDateString,
   parseDateString,
@@ -200,15 +205,19 @@ export class PaymentsService {
     const title = 'Toʻlov qabul qilindi';
     const body = `${sale.buyerName} — ${formatMoney(amount)} (${methodLabel})`;
 
+    const notificationId = crypto.randomUUID();
+    const pushData = {
+      type: 'payment',
+      sale_id: String(sale.id),
+      notification_id: notificationId,
+      screen: 'contract',
+    };
+
     const invalidTokens = await this.firebase.sendMulticast(
       tokens,
       title,
       body,
-      {
-        type: 'payment_received',
-        screen: 'contract',
-        sale_id: String(sale.id),
-      },
+      pushData,
     );
 
     if (invalidTokens.length > 0) {
@@ -219,11 +228,12 @@ export class PaymentsService {
 
     await this.prisma.notification.create({
       data: {
+        id: notificationId,
         dealershipId,
-        type: 'payment_received',
+        type: 'payment',
         title,
         body,
-        data: { sale_id: sale.id, screen: 'contract' },
+        data: pushData,
       },
     });
   }
@@ -334,36 +344,46 @@ export class PaymentsService {
     });
   }
 
-  async getPayments(dealershipId: string, from?: string, to?: string) {
+  async getPayments(
+    dealershipId: string,
+    query: GetPaymentsDto = {},
+  ) {
+    const { page, limit, skip } = parsePagination(query);
+
     const where: any = {
       dealershipId,
       isVoided: false,
     };
 
-    if (from || to) {
+    if (query.from || query.to) {
       where.date = {};
-      if (from) where.date.gte = parseDateString(from);
-      if (to) where.date.lte = parseDateString(to);
+      if (query.from) where.date.gte = parseDateString(query.from);
+      if (query.to) where.date.lte = parseDateString(query.to);
     }
 
-    const payments = await this.prisma.payment.findMany({
-      where,
-      orderBy: { date: 'desc' },
-      include: {
-        sale: {
-          select: {
-            id: true,
-            buyerName: true,
-            buyerPhone: true,
-            car: {
-              select: { model: true, plate: true },
+    const [payments, total] = await Promise.all([
+      this.prisma.payment.findMany({
+        where,
+        orderBy: { date: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          sale: {
+            select: {
+              id: true,
+              buyerName: true,
+              buyerPhone: true,
+              car: {
+                select: { model: true, plate: true },
+              },
             },
           },
         },
-      },
-    });
+      }),
+      this.prisma.payment.count({ where }),
+    ]);
 
-    return payments.map((p) => ({
+    const formattedPayments = payments.map((p) => ({
       id: p.id,
       sale_id: p.saleId,
       buyer_name: p.sale.buyerName,
@@ -377,6 +397,8 @@ export class PaymentsService {
       note: p.note,
       created_at: p.createdAt,
     }));
+
+    return buildPaginatedResult(formattedPayments, total, page, limit);
   }
 
   async getReceipt(dealershipId: string, id: string) {

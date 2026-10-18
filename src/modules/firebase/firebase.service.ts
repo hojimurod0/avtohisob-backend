@@ -62,6 +62,73 @@ export class FirebaseService implements OnModuleInit {
     }
   }
 
+  isInitialized(): boolean {
+    return this.firebaseApp !== null;
+  }
+
+  async sendToDevice(
+    token: string,
+    title: string,
+    body: string,
+    data?: Record<string, string>,
+  ): Promise<{
+    success: boolean;
+    messageId?: string;
+    error?: string;
+    invalidToken?: boolean;
+  }> {
+    if (!token) {
+      return { success: false, error: 'Token is empty' };
+    }
+
+    if (!this.firebaseApp) {
+      this.logger.log(`[MOCK FCM SINGLE] "${token}": "${title}" - "${body}"`);
+      return { success: true, messageId: `mock-msg-${Date.now()}` };
+    }
+
+    try {
+      const messaging = getMessaging(this.firebaseApp);
+      const stringData: Record<string, string> = {};
+      if (data) {
+        for (const [k, v] of Object.entries(data)) {
+          stringData[k] = String(v ?? '');
+        }
+      }
+
+      const messageId = await messaging.send({
+        token,
+        notification: { title, body },
+        data: stringData,
+        android: {
+          priority: 'high',
+          notification: {
+            channelId: 'server_push',
+            sound: 'default',
+          },
+        },
+      });
+
+      this.logger.log(
+        `[FCM Send Success] messageId: ${messageId} to token: ${token.substring(0, 15)}...`,
+      );
+      
+      return { success: true, messageId };
+    } catch (error: any) {
+      const code = error.code;
+      const isInvalid =
+        code === 'messaging/registration-token-not-registered' ||
+        code === 'messaging/invalid-registration-token' ||
+        code === 'messaging/invalid-argument';
+
+      this.logger.warn(`[FCM Send Error] ${error.code || error.message}`);
+      return {
+        success: false,
+        error: error.message,
+        invalidToken: isInvalid,
+      };
+    }
+  }
+
   async sendMulticast(
     tokens: string[],
     title: string,
@@ -82,7 +149,7 @@ export class FirebaseService implements OnModuleInit {
       const stringData: Record<string, string> = {};
       if (data) {
         for (const [k, v] of Object.entries(data)) {
-          stringData[k] = String(v);
+          stringData[k] = String(v ?? '');
         }
       }
 
@@ -92,7 +159,10 @@ export class FirebaseService implements OnModuleInit {
         data: stringData,
         android: {
           priority: 'high',
-          notification: { channelId: 'reminders' },
+          notification: {
+            channelId: 'server_push',
+            sound: 'default',
+          },
         },
       });
 
@@ -102,7 +172,8 @@ export class FirebaseService implements OnModuleInit {
           const code = resp.error.code;
           if (
             code === 'messaging/registration-token-not-registered' ||
-            code === 'messaging/invalid-registration-token'
+            code === 'messaging/invalid-registration-token' ||
+            code === 'messaging/invalid-argument'
           ) {
             invalidTokens.push(tokens[idx]);
           }

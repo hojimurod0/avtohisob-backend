@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiOkResponse,
   ApiOperation,
   ApiQuery,
   ApiTags,
@@ -21,6 +22,8 @@ import { CarsService } from './cars.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
 import { UpdateCarDto } from './dto/update-car.dto.js';
 import { CreateExpenseDto } from './dto/create-expense.dto.js';
+import { GetCarsDto } from './dto/get-cars.dto.js';
+import { PaginatedCarsResponseDto } from './dto/cars-response.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
@@ -34,23 +37,19 @@ export class CarsController {
   constructor(private readonly carsService: CarsService) {}
 
   @Get('cars')
-  @ApiOperation({ summary: 'Mashinalar roʻyxati va qidiruv' })
-  @ApiQuery({
-    name: 'status',
-    required: false,
-    description: 'stock / sold / all',
+  @ApiOperation({
+    summary: 'Mashinalar roʻyxati va qidiruv (sahifalangan)',
+    description: 'Barcha mashinalarni page va limit orqali sahifalab olish.',
   })
-  @ApiQuery({
-    name: 'q',
-    required: false,
-    description: 'Model, yil yoki davlat raqami',
+  @ApiOkResponse({
+    type: PaginatedCarsResponseDto,
+    description: 'Sahifalangan mashinalar roʻyxati',
   })
   async getCars(
     @CurrentDealershipId() dealershipId: string,
-    @Query('status') status?: string,
-    @Query('q') q?: string,
+    @Query() query: GetCarsDto,
   ) {
-    return this.carsService.getCars(dealershipId, status, q);
+    return this.carsService.getCars(dealershipId, query);
   }
 
   @Get('cars/:id')

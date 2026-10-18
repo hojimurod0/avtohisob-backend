@@ -38,14 +38,6 @@ export class CreateSaleDto {
   })
   buyer_phone?: string;
 
-  @ApiProperty({
-    example: '',
-    description: 'Pasport rasmi URL',
-    required: false,
-  })
-  @IsOptional()
-  @IsString()
-  passport_photo?: string;
 
   @ApiProperty({
     example: 'plan',

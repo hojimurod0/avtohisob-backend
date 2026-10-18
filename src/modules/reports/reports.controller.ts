@@ -1,6 +1,7 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiOkResponse,
   ApiOperation,
   ApiQuery,
   ApiTags,
@@ -8,6 +9,12 @@ import {
 import { ReportsService } from './reports.service.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
+import {
+  CashReportResponseDto,
+  MonthReportItemDto,
+  OverdueReportItemDto,
+  TodayPaymentItemDto,
+} from './dto/reports-response.dto.js';
 
 @ApiTags('Reports (kassa & hisobotlar)')
 @UseGuards(JwtAuthGuard)
@@ -19,8 +26,14 @@ export class ReportsController {
   @Get('cash')
   @ApiOperation({
     summary: 'Kassa sahifasining barcha maʼlumoti (bitta soʻrov bilan)',
+    description:
+      'Bugungi tushum, bu oy kutilayotgan toʻlovlar, kechikkan qarzlar va kelgusi oylar taqvimi.',
   })
   @ApiQuery({ name: 'date', required: false, description: 'Sana (YYYY-MM-DD)' })
+  @ApiOkResponse({
+    type: CashReportResponseDto,
+    description: 'Kassa hisoboti muvaffaqiyatli qaytarildi',
+  })
   async getCashReport(
     @CurrentDealershipId() dealershipId: string,
     @Query('date') date?: string,
@@ -33,6 +46,10 @@ export class ReportsController {
     summary: 'Bugun kimdan pul tushdi roʻyxati',
   })
   @ApiQuery({ name: 'date', required: false, description: 'Sana (YYYY-MM-DD)' })
+  @ApiOkResponse({
+    type: [TodayPaymentItemDto],
+    description: 'Bugungi toʻlovlar roʻyxati',
+  })
   async getTodayPayments(
     @CurrentDealershipId() dealershipId: string,
     @Query('date') date?: string,
@@ -50,6 +67,10 @@ export class ReportsController {
     required: false,
     description: 'plan (barchasi) yoki left (faqat qolganlar)',
   })
+  @ApiOkResponse({
+    type: [MonthReportItemDto],
+    description: 'Oy boʻyicha toʻlov rejalari jadvali',
+  })
   async getMonthReport(
     @CurrentDealershipId() dealershipId: string,
     @Query('month') month?: string,
@@ -61,6 +82,10 @@ export class ReportsController {
   @Get('overdue')
   @ApiOperation({
     summary: 'Kechikkan toʻlovlar roʻyxati',
+  })
+  @ApiOkResponse({
+    type: [OverdueReportItemDto],
+    description: 'Kechikkan toʻlovlar roʻyxati (kunlar boʻyicha kamayish tartibida)',
   })
   async getOverdueReport(@CurrentDealershipId() dealershipId: string) {
     return this.reportsService.getOverdueReport(dealershipId);

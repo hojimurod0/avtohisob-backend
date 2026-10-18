@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import {
   formatDateString,
@@ -11,6 +16,11 @@ import { SaleSummaryService } from '../../common/services/sale-summary.service.j
 import { DevicesService } from '../devices/devices.service.js';
 import { FirebaseService } from '../firebase/firebase.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { GetNotificationsDto } from './dto/get-notifications.dto.js';
+import {
+  parsePagination,
+  buildPaginatedResult,
+} from '../../common/helpers/pagination.helper.js';
 
 @Injectable()
 export class NotificationsService {
@@ -24,14 +34,14 @@ export class NotificationsService {
   ) {}
 
   /**
-   * 5.7. GET /notifications?page=1&limit=20
+   * 5.7. GET /notifications?page=1&limit=50
+   * Ilovadagi qo'ng'iroqcha bildirishnomalar ro'yxati
    */
   async getNotifications(
     dealershipId: string,
-    page: number = 1,
-    limit: number = 20,
+    query: GetNotificationsDto = {},
   ) {
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePagination(query);
 
     const [items, total] = await Promise.all([
       this.prisma.notification.findMany({
@@ -46,28 +56,32 @@ export class NotificationsService {
       }),
     ]);
 
-    return {
-      data: items.map((n) => ({
+    const formatted = items.map((n) => {
+      const dataObj = (n.data as any) || {};
+      const isRead = Boolean(n.readAt);
+
+      return {
         id: n.id,
         dealership_id: n.dealershipId,
         type: n.type,
         title: n.title,
         body: n.body,
-        data: n.data,
-        sent_at: n.sentAt,
+        message: n.body,
+        is_read: isRead,
         read_at: n.readAt,
-      })),
-      meta: {
-        page,
-        limit,
-        total,
-        total_pages: Math.ceil(total / limit) || 1,
-      },
-    };
+        sale_id: dataObj.sale_id || null,
+        created_at: n.sentAt,
+        sent_at: n.sentAt,
+        data: n.data,
+      };
+    });
+
+    return buildPaginatedResult(formatted, total, page, limit);
   }
 
   /**
    * 5.7. POST /notifications/:id/read
+   * Bildirishnomani ochganda o'qilgan deb belgilash
    */
   async markAsRead(dealershipId: string, id: string) {
     const notification = await this.prisma.notification.findFirst({
@@ -88,19 +102,128 @@ export class NotificationsService {
 
     return {
       id: updated.id,
+      is_read: true,
       read_at: updated.readAt,
     };
   }
 
   /**
-   * 7.2. Automated Cron job: runs every 5 minutes
-   * Checks reminder_time for each dealership and sends daily reminders
+   * POST /notifications/read-all
+   * Barcha bildirishnomalarni o'qilgan deb belgilash
+   */
+  async markAllAsRead(dealershipId: string) {
+    const result = await this.prisma.notification.updateMany({
+      where: { dealershipId, readAt: null },
+      data: { readAt: new Date() },
+    });
+
+    return {
+      marked_count: result.count,
+    };
+  }
+
+  /**
+   * Sinov uchun push xabar yuborish
+   */
+  async sendTestPush(
+    dealershipId?: string,
+    targetToken?: string,
+    title?: string,
+    body?: string,
+  ) {
+    const testTitle = title || 'Avto Diller Sinov';
+    const testBody =
+      body ||
+      'Firebase Cloud Messaging ulanishi muvaffaqiyatli ishga tushirildi!';
+    const notificationId = crypto.randomUUID();
+    const testData = {
+      type: 'general',
+      notification_id: notificationId,
+      screen: 'notifications',
+    };
+
+    if (targetToken) {
+      const result = await this.firebase.sendToDevice(
+        targetToken,
+        testTitle,
+        testBody,
+        testData,
+      );
+
+      if (result.invalidToken) {
+        await this.devicesService.removeDevice(targetToken);
+      }
+
+      if (dealershipId) {
+        await this.prisma.notification.create({
+          data: {
+            id: notificationId,
+            dealershipId,
+            type: 'general',
+            title: testTitle,
+            body: testBody,
+            data: testData,
+          },
+        });
+      }
+
+      return {
+        success: result.success,
+        messageId: result.messageId,
+        error: result.error,
+        invalid_token_deleted: Boolean(result.invalidToken),
+      };
+    }
+
+    if (!dealershipId) {
+      throw new BadRequestException('Dealership ID yoki token berilishi shart');
+    }
+
+    const tokens = await this.devicesService.getDealershipTokens(dealershipId);
+    if (tokens.length === 0) {
+      return {
+        success: false,
+        message: 'Diler uchun roʻyxatdan oʻtgan qurilma tokeni topilmadi',
+      };
+    }
+
+    const invalidTokens = await this.firebase.sendMulticast(
+      tokens,
+      testTitle,
+      testBody,
+      testData,
+    );
+
+    if (invalidTokens.length > 0) {
+      await this.devicesService.removeInvalidTokens(invalidTokens);
+    }
+
+    await this.prisma.notification.create({
+      data: {
+        id: notificationId,
+        dealershipId,
+        type: 'general',
+        title: testTitle,
+        body: testBody,
+        data: testData,
+      },
+    });
+
+    return {
+      success: true,
+      sent_to_count: tokens.length - invalidTokens.length,
+      invalid_tokens_count: invalidTokens.length,
+    };
+  }
+
+  /**
+   * 7.2. Automated Cron job: har 5 daqiqada tekshiradi
+   * Har kuni soat 09:00 da (Toshkent vaqti) har bir dilerga xabarlar yuboriladi
    */
   @Cron('*/5 * * * *')
   async handleDailyReminders() {
     try {
       const { hours, minutes } = getTashkentTime();
-
       const today = getTashkentToday();
       const currentTotalMinutes = hours * 60 + minutes;
 
@@ -109,7 +232,9 @@ export class NotificationsService {
       });
 
       for (const dealer of dealerships) {
-        const [rHours, rMinutes] = dealer.reminderTime.split(':').map(Number);
+        const [rHours, rMinutes] = (dealer.reminderTime || '09:00')
+          .split(':')
+          .map(Number);
         const dealerTotalMinutes = rHours * 60 + rMinutes;
 
         // Check if current time falls within this 5-minute window (0 to 4 minutes difference)
@@ -123,8 +248,11 @@ export class NotificationsService {
     }
   }
 
+  /**
+   * Kunlik bildirishnomalarni hisoblash va dilerga yuborish
+   */
   async processDealershipReminders(dealershipId: string, today: string) {
-    // 1. Fetch active sales with car and payments
+    // 1. Dilerning faol sotuv shartnomalarini olish
     const sales = await this.prisma.sale.findMany({
       where: {
         dealershipId,
@@ -145,28 +273,110 @@ export class NotificationsService {
       return { sale, summary };
     });
 
-    // 2. Process promise_today
-    await this.processPromiseReminders(
+    // 2. Kechikkan to'lovlar (overdue)
+    await this.processDailyOverdueReminders(
       dealershipId,
       today,
       activeSalesWithSummary,
     );
 
-    // 3. Process daily_due
+    // 3. Bugun to'lash kuni bo'lgan to'lovlar (due_today)
     await this.processDailyDueReminders(
       dealershipId,
       today,
       activeSalesWithSummary,
     );
 
-    // 4. Process daily_overdue
-    await this.processDailyOverdueReminders(
+    // 4. Va'da qilingan to'lovlar (promise_today)
+    await this.processPromiseReminders(
       dealershipId,
       today,
       activeSalesWithSummary,
     );
   }
 
+  /**
+   * Kechikkan to'lovlar bo'yicha push yuborish
+   * Har bir mijoz uchun kuniga 1 marta
+   */
+  private async processDailyOverdueReminders(
+    dealershipId: string,
+    today: string,
+    salesData: Array<{ sale: any; summary: any }>,
+  ) {
+    for (const { sale, summary } of salesData) {
+      if (summary.overdue_amount > 0) {
+        const dedupeKey = `daily:overdue:${dealershipId}:${sale.id}:${today}`;
+        const existing = await this.prisma.notification.findUnique({
+          where: { dedupeKey },
+        });
+
+        if (!existing) {
+          const title = 'Kechikkan to‘lov';
+          const body = `${sale.buyerName} — ${formatMoney(summary.overdue_amount)}, ${summary.overdue_days} kun`;
+          const pushData = {
+            type: 'overdue',
+            sale_id: String(sale.id),
+            screen: 'contract',
+          };
+
+          await this.sendAndSaveNotification(
+            dealershipId,
+            'overdue',
+            title,
+            body,
+            pushData,
+            dedupeKey,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Bugun to'lashi kerak bo'lgan mijozlar bo'yicha push yuborish
+   * Har bir mijoz uchun kuniga 1 marta
+   */
+  private async processDailyDueReminders(
+    dealershipId: string,
+    today: string,
+    salesData: Array<{ sale: any; summary: any }>,
+  ) {
+    for (const { sale, summary } of salesData) {
+      for (const item of summary.schedule) {
+        if (isDateDueToday(item.due_date, today) && item.left > 0) {
+          const dedupeKey = `daily:due_today:${dealershipId}:${sale.id}:${today}`;
+          const existing = await this.prisma.notification.findUnique({
+            where: { dedupeKey },
+          });
+
+          if (!existing) {
+            const title = 'Bugungi to‘lov';
+            const body = `${sale.buyerName} — ${formatMoney(item.left)}`;
+            const pushData = {
+              type: 'due_today',
+              sale_id: String(sale.id),
+              screen: 'contract',
+            };
+
+            await this.sendAndSaveNotification(
+              dealershipId,
+              'due_today',
+              title,
+              body,
+              pushData,
+              dedupeKey,
+            );
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  /**
+   * Bugun to'lashga va'da berganlar
+   */
   private async processPromiseReminders(
     dealershipId: string,
     today: string,
@@ -182,17 +392,17 @@ export class NotificationsService {
           });
 
           if (!existing) {
-            const title = `${sale.buyerName} bugun to'lashga va'da bergan`;
-            const body = `Qarz: ${formatMoney(summary.remaining)}`;
+            const title = 'Bugun to‘lov vaʼdasi';
+            const body = `${sale.buyerName} bugun to‘lashga vaʼda bergan (qarz: ${formatMoney(summary.remaining)})`;
             const pushData = {
-              type: 'promise_today',
-              screen: 'contract',
+              type: 'due_today',
               sale_id: String(sale.id),
+              screen: 'contract',
             };
 
             await this.sendAndSaveNotification(
               dealershipId,
-              'promise_today',
+              'due_today',
               title,
               body,
               pushData,
@@ -204,130 +414,9 @@ export class NotificationsService {
     }
   }
 
-  private async processDailyDueReminders(
-    dealershipId: string,
-    today: string,
-    salesData: Array<{ sale: any; summary: any }>,
-  ) {
-    const dedupeKey = `daily:due:${dealershipId}:${today}`;
-    const existing = await this.prisma.notification.findUnique({
-      where: { dedupeKey },
-    });
-    if (existing) return;
-
-    // Find items due today
-    const dueItems: Array<{ buyerName: string; amount: number }> = [];
-
-    for (const { sale, summary } of salesData) {
-      for (const item of summary.schedule) {
-        if (isDateDueToday(item.due_date, today) && item.left > 0) {
-          dueItems.push({
-            buyerName: sale.buyerName,
-            amount: item.left,
-          });
-          break;
-        }
-      }
-    }
-
-    if (dueItems.length === 0) return;
-
-    const count = dueItems.length;
-    const title = `Bugun ${count} kishi to'lashi kerak`;
-
-    const top3 = dueItems.slice(0, 3);
-    const lines = top3.map(
-      (item) => `${item.buyerName} — ${formatMoney(item.amount)}`,
-    );
-
-    if (count > 3) {
-      lines.push(`va yana ${count - 3} kishi`);
-    }
-
-    const body = lines.join('\n');
-    const pushData = {
-      type: 'daily_due',
-      screen: 'report',
-    };
-
-    await this.sendAndSaveNotification(
-      dealershipId,
-      'daily_due',
-      title,
-      body,
-      pushData,
-      dedupeKey,
-    );
-  }
-
-  private async processDailyOverdueReminders(
-    dealershipId: string,
-    today: string,
-    salesData: Array<{ sale: any; summary: any }>,
-  ) {
-    const dedupeKey = `daily:overdue:${dealershipId}:${today}`;
-    const existing = await this.prisma.notification.findUnique({
-      where: { dedupeKey },
-    });
-
-    if (existing) return;
-
-    const overdueList = salesData
-      .filter(({ summary }) => summary.overdue_amount > 0)
-      .map(({ sale, summary }) => ({
-        buyerName: sale.buyerName,
-        days: summary.overdue_days,
-        amount: summary.overdue_amount,
-      }))
-      .sort((a, b) => b.days - a.days);
-
-    if (overdueList.length === 0) return;
-
-    let title = '';
-    let body = '';
-
-    if (overdueList.length === 1) {
-      const item = overdueList[0];
-      title = `${item.buyerName}ning to'lovi kechikyapti`;
-      body = `${item.days} kun · ${formatMoney(item.amount)}. Qo'ng'iroq qiling`;
-    } else {
-      const count = overdueList.length;
-      title = `${count} kishining to'lovi kechikyapti`;
-
-      const top3 = overdueList.slice(0, 3);
-      const lines = top3.map(
-        (item) =>
-          `${item.buyerName} — ${item.days} kun, ${formatMoney(item.amount)}`,
-      );
-
-      if (count > 3) {
-        lines.push(`va yana ${count - 3} kishi`);
-      }
-
-      const totalOverdue = overdueList.reduce(
-        (acc, item) => acc + item.amount,
-        0,
-      );
-
-      lines.push(`Jami ${formatMoney(totalOverdue)}`);
-      body = lines.join('\n');
-    }
-
-    const pushData = {
-      type: 'daily_overdue',
-      screen: 'debtors',
-    };
-
-    await this.sendAndSaveNotification(
-      dealershipId,
-      'daily_overdue',
-      title,
-      body,
-      pushData,
-      dedupeKey,
-    );
-  }
-
+  /**
+   * Push xabar yuborish va bildirishnomani DB ga saqlash
+   */
   private async sendAndSaveNotification(
     dealershipId: string,
     type: string,
@@ -336,37 +425,47 @@ export class NotificationsService {
     data: Record<string, string>,
     dedupeKey?: string,
   ) {
-    // 1. Get tokens for all active dealership devices
+    const notificationId = crypto.randomUUID();
+    const finalData = {
+      ...data,
+      notification_id: notificationId,
+    };
+
+    // 1. Dilerning barcha faol qurilma tokenlarini olish
     const tokens = await this.devicesService.getDealershipTokens(dealershipId);
 
-    // 2. Send push if any devices are registered
+    // 2. Tokenlar mavjud bo'lsa, FCM orqali push yuborish
     if (tokens.length > 0) {
       const invalidTokens = await this.firebase.sendMulticast(
         tokens,
         title,
         body,
-        data,
+        finalData,
       );
 
+      // Agar FCM UNREGISTERED yoki invalid desa, bazadan darhol tozalash
       if (invalidTokens.length > 0) {
         await this.devicesService.removeInvalidTokens(invalidTokens);
       }
     }
 
-    // 3. Save to notifications table
-    await this.prisma.notification.create({
+    // 3. Bildirishnomalar jadvaliga saqlash
+    const saved = await this.prisma.notification.create({
       data: {
+        id: notificationId,
         dealershipId,
         type,
         title,
         body,
-        data,
+        data: finalData,
         dedupeKey: dedupeKey || null,
       },
     });
 
     this.logger.log(
-      `[Dealership ${dealershipId}] Notification sent: ${type} - ${title}`,
+      `[Dealership ${dealershipId}] Notification yuborildi: ${type} - ${title}`,
     );
+
+    return saved;
   }
 }
