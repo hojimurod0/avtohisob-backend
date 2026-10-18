@@ -11,7 +11,7 @@ import { SyncImportDto } from './dto/sync-import.dto.js';
 import { SyncService } from './sync.service.js';
 
 @ApiTags('Sync')
-@ApiBearerAuth('JWT')
+@ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
 @Controller('sync')
 export class SyncController {

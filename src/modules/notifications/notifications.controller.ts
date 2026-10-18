@@ -19,7 +19,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { NotificationsService } from './notifications.service.js';
 
 @ApiTags('Notifications')
-@ApiBearerAuth('JWT')
+@ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
 @Controller('notifications')
 export class NotificationsController {
