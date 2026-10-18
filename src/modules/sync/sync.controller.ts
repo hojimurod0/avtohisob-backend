@@ -26,7 +26,7 @@ export class SyncController {
     description: 'Server ID xaritasi (id_map) qaytarildi',
   })
   async importData(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Body() dto: SyncImportDto,
   ) {
     return this.syncService.importLocalData(dealershipId, dto);

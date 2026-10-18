@@ -131,8 +131,8 @@ export function generateSaleReportText(p: SaleReportParams): string {
 }
 
 export interface RawPayment {
-  id: number;
-  saleId: number;
+  id: string;
+  saleId: string;
   date: Date | string;
   amount: bigint | number | any;
   kind: string | any;
@@ -175,7 +175,7 @@ export function formatPaymentItem(p: RawPayment) {
 }
 
 export interface OverdueSaleSource {
-  id: number;
+  id: string;
   buyerName: string;
   buyerPhone: string;
   car: { model: string; plate: string };

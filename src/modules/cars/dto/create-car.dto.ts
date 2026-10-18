@@ -32,34 +32,4 @@ export class CreateCarDto {
   @IsOptional()
   @Type(() => Number)
   price?: number;
-
-  @ApiProperty({ example: 290000000, description: 'Sotib olingan narxi (soʻm)', required: false })
-  @IsOptional()
-  @Type(() => Number)
-  purchase_price?: number;
-
-  @ApiProperty({ example: 45000, description: 'Yurgan masofasi (km)', required: false })
-  @IsOptional()
-  @Type(() => Number)
-  mileage?: number;
-
-  @ApiProperty({ example: 'Oq', description: 'Rangi', required: false })
-  @IsOptional()
-  @IsString()
-  color?: string;
-
-  @ApiProperty({ example: 'XWB123...', description: 'VIN kod', required: false })
-  @IsOptional()
-  @IsString()
-  vin?: string;
-
-  @ApiProperty({ example: '', description: 'Rasm URL', required: false })
-  @IsOptional()
-  @IsString()
-  photo?: string;
-
-  @ApiProperty({ example: 'Ideal holatda', description: 'Qaydlar', required: false })
-  @IsOptional()
-  @IsString()
-  note?: string;
 }

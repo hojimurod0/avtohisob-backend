@@ -6,7 +6,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseIntPipe,
   Post,
   Put,
   Query,
@@ -47,7 +46,7 @@ export class CarsController {
     description: 'Model, yil yoki davlat raqami',
   })
   async getCars(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Query('status') status?: string,
     @Query('q') q?: string,
   ) {
@@ -57,8 +56,8 @@ export class CarsController {
   @Get('cars/:id')
   @ApiOperation({ summary: 'Bitta mashina maʼlumotlari' })
   async getCarById(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
   ) {
     return this.carsService.getCarById(dealershipId, id);
   }
@@ -67,7 +66,7 @@ export class CarsController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Omborga yangi mashina qoʻshish' })
   async createCar(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Body() dto: CreateCarDto,
   ) {
     return this.carsService.createCar(dealershipId, dto);
@@ -77,8 +76,8 @@ export class CarsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mashinani tahrirlash (faqat stock)' })
   async updateCar(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
     @Body() dto: UpdateCarDto,
   ) {
     return this.carsService.updateCar(dealershipId, id, dto);
@@ -89,8 +88,8 @@ export class CarsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mashinani oʻchirish (faqat stock va owner)' })
   async deleteCar(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
   ) {
     return this.carsService.deleteCar(dealershipId, id);
   }
@@ -98,8 +97,8 @@ export class CarsController {
   @Get('cars/:id/expenses')
   @ApiOperation({ summary: 'Mashina xarajatlari' })
   async getExpenses(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) carId: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') carId: string,
   ) {
     return this.carsService.getExpenses(dealershipId, carId);
   }
@@ -108,8 +107,8 @@ export class CarsController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Mashinaga xarajat qoʻshish' })
   async addExpense(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) carId: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') carId: string,
     @Body() dto: CreateExpenseDto,
   ) {
     return this.carsService.addExpense(dealershipId, carId, dto);
@@ -119,8 +118,8 @@ export class CarsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Xarajatni oʻchirish' })
   async deleteExpense(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) expenseId: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') expenseId: string,
   ) {
     return this.carsService.deleteExpense(dealershipId, expenseId);
   }

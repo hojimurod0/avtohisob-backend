@@ -17,7 +17,7 @@ export class SettingsService {
     };
   }
 
-  async getSettings(dealershipId: number) {
+  async getSettings(dealershipId: string) {
     const dealership = await this.prisma.dealership.findUnique({
       where: { id: dealershipId },
     });
@@ -32,7 +32,7 @@ export class SettingsService {
     return this.formatSettings(dealership);
   }
 
-  async updateSettings(dealershipId: number, dto: UpdateSettingsDto) {
+  async updateSettings(dealershipId: string, dto: UpdateSettingsDto) {
     const data: any = {};
 
     if (dto.dealership_name !== undefined) data.name = dto.dealership_name;

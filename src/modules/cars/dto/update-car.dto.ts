@@ -31,34 +31,4 @@ export class UpdateCarDto {
   @IsOptional()
   @Type(() => Number)
   price?: number;
-
-  @ApiPropertyOptional({ example: 290000000 })
-  @IsOptional()
-  @Type(() => Number)
-  purchase_price?: number;
-
-  @ApiPropertyOptional({ example: 45000 })
-  @IsOptional()
-  @Type(() => Number)
-  mileage?: number;
-
-  @ApiPropertyOptional({ example: 'Oq' })
-  @IsOptional()
-  @IsString()
-  color?: string;
-
-  @ApiPropertyOptional({ example: 'XWB123...' })
-  @IsOptional()
-  @IsString()
-  vin?: string;
-
-  @ApiPropertyOptional({ example: '' })
-  @IsOptional()
-  @IsString()
-  photo?: string;
-
-  @ApiPropertyOptional({ example: 'Ideal holatda' })
-  @IsOptional()
-  @IsString()
-  note?: string;
 }

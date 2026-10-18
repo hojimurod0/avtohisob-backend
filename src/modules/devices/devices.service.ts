@@ -9,7 +9,7 @@ export class DevicesService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async registerDevice(dealershipId: number, dto: RegisterDeviceDto) {
+  async registerDevice(dealershipId: string, dto: RegisterDeviceDto) {
     const platform =
       dto.platform === 'ios' ? DevicePlatform.IOS : DevicePlatform.ANDROID;
 
@@ -49,7 +49,7 @@ export class DevicesService {
     };
   }
 
-  async getDealershipTokens(dealershipId: number): Promise<string[]> {
+  async getDealershipTokens(dealershipId: string): Promise<string[]> {
     const tokens = await this.prisma.deviceToken.findMany({
       where: { dealershipId },
       select: { token: true },
@@ -58,7 +58,7 @@ export class DevicesService {
     return tokens.map((t) => t.token);
   }
 
-  async getOwnerTokens(dealershipId: number): Promise<string[]> {
+  async getOwnerTokens(dealershipId: string): Promise<string[]> {
     return this.getDealershipTokens(dealershipId);
   }
 

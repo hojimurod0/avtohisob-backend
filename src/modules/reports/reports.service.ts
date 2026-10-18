@@ -21,7 +21,7 @@ export class ReportsService {
   /**
    * 5.5. GET /reports/cash?date=YYYY-MM-DD
    */
-  async getCashReport(dealershipId: number, queryDate?: string) {
+  async getCashReport(dealershipId: string, queryDate?: string) {
     const today = queryDate || getTashkentToday();
     const currentMonthPrefix = today.slice(0, 7); // "YYYY-MM"
 
@@ -172,7 +172,7 @@ export class ReportsService {
   /**
    * 5.5. GET /reports/today-payments?date=...
    */
-  async getTodayPayments(dealershipId: number, queryDate?: string) {
+  async getTodayPayments(dealershipId: string, queryDate?: string) {
     const targetDate = queryDate || getTashkentToday();
     const dateObj = parseDateString(targetDate);
 
@@ -215,7 +215,7 @@ export class ReportsService {
    * 5.5. GET /reports/month?month=2026-11&mode=plan|left
    */
   async getMonthReport(
-    dealershipId: number,
+    dealershipId: string,
     month?: string,
     mode: 'plan' | 'left' = 'plan',
   ) {
@@ -273,7 +273,7 @@ export class ReportsService {
   /**
    * 5.5. GET /reports/overdue
    */
-  async getOverdueReport(dealershipId: number) {
+  async getOverdueReport(dealershipId: string) {
     const today = getTashkentToday();
 
     const activeSales = await this.prisma.sale.findMany({

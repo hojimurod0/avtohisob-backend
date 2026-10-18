@@ -5,7 +5,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseIntPipe,
   Post,
   Query,
   UseGuards,
@@ -34,8 +33,8 @@ export class PaymentsController {
   @Get('sales/:id/payments')
   @ApiOperation({ summary: 'Shartnoma boʻyicha barcha toʻlovlar roʻyxati' })
   async getSalePayments(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) saleId: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') saleId: string,
   ) {
     return this.paymentsService.getSalePayments(dealershipId, saleId);
   }
@@ -44,8 +43,8 @@ export class PaymentsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toʻlov qaysi oylarga taqsimlanishini koʻrish' })
   async previewPayment(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) saleId: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') saleId: string,
     @Body('amount') amount: number,
   ) {
     return this.paymentsService.previewPayment(
@@ -59,8 +58,8 @@ export class PaymentsController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Toʻlov qabul qilish' })
   async createPayment(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) saleId: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') saleId: string,
     @Body() dto: CreatePaymentDto,
   ) {
     return this.paymentsService.createPayment(
@@ -75,8 +74,8 @@ export class PaymentsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toʻlovni bekor qilish (Faqat owner)' })
   async voidPayment(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) paymentId: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') paymentId: string,
     @Body() dto: VoidPaymentDto,
   ) {
     return this.paymentsService.voidPayment(
@@ -99,7 +98,7 @@ export class PaymentsController {
     description: 'Tugash sanasi (YYYY-MM-DD)',
   })
   async getPayments(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
@@ -109,8 +108,8 @@ export class PaymentsController {
   @Get('payments/:id/receipt')
   @ApiOperation({ summary: 'Kvitansiya maʼlumotlari' })
   async getReceipt(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
   ) {
     return this.paymentsService.getReceipt(dealershipId, id);
   }

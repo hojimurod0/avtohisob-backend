@@ -28,7 +28,7 @@ export class PaymentsService {
     private readonly firebase: FirebaseService,
   ) {}
 
-  async getSalePayments(dealershipId: number, saleId: number) {
+  async getSalePayments(dealershipId: string, saleId: string) {
     const sale = await this.prisma.sale.findFirst({
       where: { id: saleId, dealershipId },
     });
@@ -48,7 +48,7 @@ export class PaymentsService {
     return payments.map(formatPaymentItem);
   }
 
-  async previewPayment(dealershipId: number, saleId: number, amount: number) {
+  async previewPayment(dealershipId: string, saleId: string, amount: number) {
     const sale = await this.prisma.sale.findFirst({
       where: { id: saleId, dealershipId },
       include: { payments: true },
@@ -69,8 +69,8 @@ export class PaymentsService {
   }
 
   async createPayment(
-    dealershipId: number,
-    saleId: number,
+    dealershipId: string,
+    saleId: string,
     dto: CreatePaymentDto,
   ) {
     const sale = await this.prisma.sale.findFirst({
@@ -181,7 +181,7 @@ export class PaymentsService {
   }
 
   private async sendPaymentReceivedPush(
-    dealershipId: number,
+    dealershipId: string,
     sale: any,
     amount: number,
     method?: string,
@@ -229,8 +229,8 @@ export class PaymentsService {
   }
 
   async voidPayment(
-    dealershipId: number,
-    paymentId: number,
+    dealershipId: string,
+    paymentId: string,
     dto: VoidPaymentDto,
   ) {
     const payment = await this.prisma.payment.findFirst({
@@ -300,14 +300,14 @@ export class PaymentsService {
   }
 
   private async sendPaymentVoidedPush(
-    dealershipId: number,
+    dealershipId: string,
     sale: any,
     amount: bigint,
     reason: string,
   ) {
     const owners = await this.prisma.deviceToken.findMany({
       where: {
-        dealership: { dealershipId, role: 'OWNER', isActive: true },
+        dealershipId,
       },
     });
 
@@ -334,7 +334,7 @@ export class PaymentsService {
     });
   }
 
-  async getPayments(dealershipId: number, from?: string, to?: string) {
+  async getPayments(dealershipId: string, from?: string, to?: string) {
     const where: any = {
       dealershipId,
       isVoided: false,
@@ -379,7 +379,7 @@ export class PaymentsService {
     }));
   }
 
-  async getReceipt(dealershipId: number, id: number) {
+  async getReceipt(dealershipId: string, id: string) {
     const payment = await this.prisma.payment.findFirst({
       where: { id, dealershipId },
       include: {
