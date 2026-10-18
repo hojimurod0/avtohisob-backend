@@ -21,7 +21,7 @@ CREATE TYPE "DevicePlatform" AS ENUM ('ANDROID', 'IOS');
 
 -- CreateTable
 CREATE TABLE "dealerships" (
-    "id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
     "name" VARCHAR(120) NOT NULL,
     "phone" VARCHAR(13) NOT NULL,
     "password_hash" VARCHAR(255) NOT NULL,
@@ -42,8 +42,8 @@ CREATE TABLE "dealerships" (
 
 -- CreateTable
 CREATE TABLE "refresh_tokens" (
-    "id" TEXT NOT NULL,
-    "dealership_id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
+    "dealership_id" INTEGER NOT NULL,
     "token_hash" VARCHAR(255) NOT NULL,
     "expires_at" TIMESTAMP(3) NOT NULL,
     "revoked_at" TIMESTAMP(3),
@@ -54,14 +54,20 @@ CREATE TABLE "refresh_tokens" (
 
 -- CreateTable
 CREATE TABLE "cars" (
-    "id" TEXT NOT NULL,
-    "dealership_id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
+    "dealership_id" INTEGER NOT NULL,
     "model" VARCHAR(80) NOT NULL,
     "year" SMALLINT NOT NULL,
     "plate" VARCHAR(16) NOT NULL,
     "plate_normalized" VARCHAR(16) NOT NULL,
     "status" "CarStatus" NOT NULL DEFAULT 'STOCK',
     "price" BIGINT NOT NULL DEFAULT 0,
+    "purchase_price" BIGINT NOT NULL DEFAULT 0,
+    "mileage" INTEGER,
+    "color" VARCHAR(30) NOT NULL DEFAULT '',
+    "vin" VARCHAR(20) NOT NULL DEFAULT '',
+    "photo" TEXT NOT NULL DEFAULT '',
+    "note" TEXT NOT NULL DEFAULT '',
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
     "deleted_at" TIMESTAMP(3),
@@ -71,9 +77,9 @@ CREATE TABLE "cars" (
 
 -- CreateTable
 CREATE TABLE "car_expenses" (
-    "id" TEXT NOT NULL,
-    "dealership_id" TEXT NOT NULL,
-    "car_id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
+    "dealership_id" INTEGER NOT NULL,
+    "car_id" INTEGER NOT NULL,
     "date" DATE NOT NULL,
     "title" VARCHAR(120) NOT NULL,
     "amount" BIGINT NOT NULL,
@@ -84,9 +90,9 @@ CREATE TABLE "car_expenses" (
 
 -- CreateTable
 CREATE TABLE "sales" (
-    "id" TEXT NOT NULL,
-    "dealership_id" TEXT NOT NULL,
-    "car_id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
+    "dealership_id" INTEGER NOT NULL,
+    "car_id" INTEGER NOT NULL,
     "buyer_name" VARCHAR(80) NOT NULL,
     "buyer_phone" VARCHAR(13) NOT NULL DEFAULT '',
     "passport_photo" TEXT NOT NULL DEFAULT '',
@@ -115,9 +121,9 @@ CREATE TABLE "sales" (
 
 -- CreateTable
 CREATE TABLE "payments" (
-    "id" TEXT NOT NULL,
-    "dealership_id" TEXT NOT NULL,
-    "sale_id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
+    "dealership_id" INTEGER NOT NULL,
+    "sale_id" INTEGER NOT NULL,
     "date" DATE NOT NULL,
     "amount" BIGINT NOT NULL,
     "kind" "PaymentKind" NOT NULL,
@@ -137,8 +143,8 @@ CREATE TABLE "payments" (
 
 -- CreateTable
 CREATE TABLE "device_tokens" (
-    "id" TEXT NOT NULL,
-    "dealership_id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
+    "dealership_id" INTEGER NOT NULL,
     "token" VARCHAR(255) NOT NULL,
     "platform" "DevicePlatform" NOT NULL DEFAULT 'ANDROID',
     "app_version" VARCHAR(40),
@@ -150,8 +156,8 @@ CREATE TABLE "device_tokens" (
 
 -- CreateTable
 CREATE TABLE "notifications" (
-    "id" TEXT NOT NULL,
-    "dealership_id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
+    "dealership_id" INTEGER NOT NULL,
     "type" VARCHAR(40) NOT NULL,
     "title" VARCHAR(200) NOT NULL,
     "body" TEXT NOT NULL,
@@ -165,11 +171,11 @@ CREATE TABLE "notifications" (
 
 -- CreateTable
 CREATE TABLE "audit_log" (
-    "id" TEXT NOT NULL,
-    "dealership_id" TEXT NOT NULL,
+    "id" SERIAL NOT NULL,
+    "dealership_id" INTEGER NOT NULL,
     "action" VARCHAR(80) NOT NULL,
     "entity" VARCHAR(80) NOT NULL,
-    "entity_id" TEXT,
+    "entity_id" INTEGER,
     "payload" JSONB,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
