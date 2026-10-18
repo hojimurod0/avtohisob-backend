@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "cars" DROP COLUMN IF EXISTS "purchase_price",
+DROP COLUMN IF EXISTS "mileage",
+DROP COLUMN IF EXISTS "color",
+DROP COLUMN IF EXISTS "vin",
+DROP COLUMN IF EXISTS "photo",
+DROP COLUMN IF EXISTS "note";
