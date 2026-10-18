@@ -45,7 +45,7 @@ enum DevicePlatform {
 }
 
 model Dealership {
-  id                       Int       @id @default(autoincrement())
+  id                       String    @id @default(uuid())
   name                     String    @db.VarChar(120)
   phone                    String    @unique @db.VarChar(13)
   passwordHash             String    @map("password_hash") @db.VarChar(255)
@@ -74,8 +74,8 @@ model Dealership {
 }
 
 model RefreshToken {
-  id           Int       @id @default(autoincrement())
-  dealershipId Int       @map("dealership_id")
+  id           String    @id @default(uuid())
+  dealershipId String    @map("dealership_id")
   tokenHash    String    @unique @map("token_hash") @db.VarChar(255)
   expiresAt    DateTime  @map("expires_at")
   revokedAt    DateTime? @map("revoked_at")
@@ -88,20 +88,14 @@ model RefreshToken {
 }
 
 model Car {
-  id              Int       @id @default(autoincrement())
-  dealershipId    Int       @map("dealership_id")
+  id              String    @id @default(uuid())
+  dealershipId    String    @map("dealership_id")
   model           String    @db.VarChar(80)
   year            Int       @db.SmallInt
   plate           String    @db.VarChar(16)
   plateNormalized String    @map("plate_normalized") @db.VarChar(16)
   status          CarStatus @default(STOCK)
   price           BigInt    @default(0)
-  purchasePrice   BigInt    @default(0) @map("purchase_price")
-  mileage         Int?
-  color           String    @default("") @db.VarChar(30)
-  vin             String    @default("") @db.VarChar(20)
-  photo           String    @default("")
-  note            String    @default("") @db.Text
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
   deletedAt       DateTime? @map("deleted_at")
@@ -117,9 +111,9 @@ model Car {
 }
 
 model CarExpense {
-  id           Int      @id @default(autoincrement())
-  dealershipId Int      @map("dealership_id")
-  carId        Int      @map("car_id")
+  id           String   @id @default(uuid())
+  dealershipId String   @map("dealership_id")
+  carId        String   @map("car_id")
   date         DateTime @db.Date
   title        String   @db.VarChar(120)
   amount       BigInt
@@ -134,9 +128,9 @@ model CarExpense {
 }
 
 model Sale {
-  id                Int        @id @default(autoincrement())
-  dealershipId      Int        @map("dealership_id")
-  carId             Int        @map("car_id")
+  id                String     @id @default(uuid())
+  dealershipId      String     @map("dealership_id")
+  carId             String     @map("car_id")
   buyerName         String     @map("buyer_name") @db.VarChar(80)
   buyerPhone        String     @default("") @map("buyer_phone") @db.VarChar(13)
   passportPhoto     String     @default("") @map("passport_photo")
@@ -171,9 +165,9 @@ model Sale {
 }
 
 model Payment {
-  id             Int           @id @default(autoincrement())
-  dealershipId   Int           @map("dealership_id")
-  saleId         Int           @map("sale_id")
+  id             String        @id @default(uuid())
+  dealershipId   String        @map("dealership_id")
+  saleId         String        @map("sale_id")
   date           DateTime      @db.Date
   amount         BigInt
   kind           PaymentKind
@@ -199,8 +193,8 @@ model Payment {
 }
 
 model DeviceToken {
-  id           Int            @id @default(autoincrement())
-  dealershipId Int            @map("dealership_id")
+  id           String         @id @default(uuid())
+  dealershipId String         @map("dealership_id")
   token        String         @unique @db.VarChar(255)
   platform     DevicePlatform @default(ANDROID)
   appVersion   String?        @map("app_version") @db.VarChar(40)
@@ -214,8 +208,8 @@ model DeviceToken {
 }
 
 model Notification {
-  id           Int       @id @default(autoincrement())
-  dealershipId Int       @map("dealership_id")
+  id           String    @id @default(uuid())
+  dealershipId String    @map("dealership_id")
   type         String    @db.VarChar(40)
   title        String    @db.VarChar(200)
   body         String    @db.Text
@@ -232,11 +226,11 @@ model Notification {
 }
 
 model AuditLog {
-  id           Int      @id @default(autoincrement())
-  dealershipId Int      @map("dealership_id")
+  id           String   @id @default(uuid())
+  dealershipId String   @map("dealership_id")
   action       String   @db.VarChar(80)
   entity       String   @db.VarChar(80)
-  entityId     Int?     @map("entity_id")
+  entityId     String?  @map("entity_id")
   payload      Json?
   createdAt    DateTime @default(now()) @map("created_at")
 

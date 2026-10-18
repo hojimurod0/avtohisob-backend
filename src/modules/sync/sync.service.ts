@@ -14,7 +14,7 @@ export class SyncService {
   constructor(private readonly prisma: PrismaService) {}
 
   async importLocalData(
-    dealershipId: number,
+    dealershipId: string,
     dto: SyncImportDto,
   ) {
     this.logger.log(
@@ -30,10 +30,10 @@ export class SyncService {
         });
 
         const savedMap: {
-          cars: Record<string, number>;
-          sales: Record<string, number>;
-          payments: Record<string, number>;
-          expenses: Record<string, number>;
+          cars: Record<string, string>;
+          sales: Record<string, string>;
+          payments: Record<string, string>;
+          expenses: Record<string, string>;
         } = (existingSyncLog?.payload as any) || {
           cars: {},
           sales: {},
@@ -53,7 +53,6 @@ export class SyncService {
               c.status?.toLowerCase() === 'sold' ? 'SOLD' : 'STOCK';
             const model = c.model || 'Nomaʼlum';
             const year = Number(c.year) || 2020;
-            const color = c.color || 'Oq';
             const price = BigInt(Math.round(Number(c.price || 0)));
 
             const newCar = await tx.car.create({
@@ -61,7 +60,6 @@ export class SyncService {
                 dealershipId,
                 model,
                 year,
-                color,
                 plate,
                 plateNormalized,
                 price,

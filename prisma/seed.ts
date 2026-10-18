@@ -57,8 +57,6 @@ async function main() {
       plateNormalized: '01K505KK',
       status: 'SOLD',
       price: BigInt(310000000),
-      purchasePrice: BigInt(290000000),
-      note: 'Ideal holatda',
     },
   });
 
@@ -72,8 +70,6 @@ async function main() {
       plateNormalized: '01A123AA',
       status: 'SOLD',
       price: BigInt(150000000),
-      purchasePrice: BigInt(135000000),
-      note: 'Oq rang, 4-pozitsiya',
     },
   });
 
@@ -87,8 +83,6 @@ async function main() {
       plateNormalized: '01B777BB',
       status: 'STOCK',
       price: BigInt(340000000),
-      purchasePrice: BigInt(320000000),
-      note: 'Yangi mashina, 0 km',
     },
   });
 
@@ -102,8 +96,6 @@ async function main() {
       plateNormalized: '10X999XX',
       status: 'STOCK',
       price: BigInt(140000000),
-      purchasePrice: BigInt(125000000),
-      note: 'Gaz oʻrnatilgan',
     },
   });
 
@@ -117,8 +109,6 @@ async function main() {
       plateNormalized: '01H303HH',
       status: 'STOCK',
       price: BigInt(260000000),
-      purchasePrice: BigInt(240000000),
-      note: 'Lyuk, koja salon',
     },
   });
 

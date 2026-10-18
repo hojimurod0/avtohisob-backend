@@ -7,10 +7,10 @@ import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { AppConfigService } from '../../config/app-config.service.js';
 
 export interface TokenPayload {
-  sub: number;
+  sub: string;
   phone: string;
   role: string;
-  dealership_id: number;
+  dealership_id: string;
 }
 
 export interface AuthTokens {

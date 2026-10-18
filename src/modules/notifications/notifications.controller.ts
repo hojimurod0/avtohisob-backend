@@ -2,7 +2,6 @@ import {
   Controller,
   Get,
   Param,
-  ParseIntPipe,
   Post,
   Query,
   UseGuards,
@@ -32,7 +31,7 @@ export class NotificationsController {
   @ApiQuery({ name: 'limit', required: false, example: 20, type: Number })
   @ApiResponse({ status: 200, description: 'Bildirishnomalar roʻyxati' })
   async getNotifications(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -51,8 +50,8 @@ export class NotificationsController {
   @ApiParam({ name: 'id', description: 'Bildirishnoma ID si' })
   @ApiResponse({ status: 200, description: 'Oʻqildi deb belgilandi' })
   async markAsRead(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
   ) {
     return this.notificationsService.markAsRead(dealershipId, id);
   }

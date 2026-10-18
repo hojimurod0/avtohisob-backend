@@ -32,13 +32,8 @@ export class CarsService {
       plate: car.plate,
       status: String(car.status).toLowerCase(),
       price: Number(car.price),
-      purchase_price: Number(car.purchasePrice),
-      mileage: car.mileage,
-      color: car.color,
-      vin: car.vin,
-      photo: car.photo,
-      note: car.note,
       created_at: car.createdAt,
+      updated_at: car.updatedAt,
       days_in_stock: daysInStock,
       ...(expenses !== undefined
         ? {
@@ -63,7 +58,7 @@ export class CarsService {
     };
   }
 
-  async getCars(dealershipId: number, status?: string, q?: string) {
+  async getCars(dealershipId: string, status?: string, q?: string) {
     const today = getTashkentToday();
 
     const where: any = {
@@ -119,7 +114,7 @@ export class CarsService {
     });
   }
 
-  async getCarById(dealershipId: number, id: number) {
+  async getCarById(dealershipId: string, id: string) {
     const today = getTashkentToday();
 
     const car = await this.prisma.car.findFirst({
@@ -157,7 +152,7 @@ export class CarsService {
     return this.formatCar(car, daysInStock, activeSale, car.expenses);
   }
 
-  async createCar(dealershipId: number, dto: CreateCarDto) {
+  async createCar(dealershipId: string, dto: CreateCarDto) {
     const plateNormalized = normalizePlate(dto.plate);
 
     // Check if duplicate plate exists in stock
@@ -186,19 +181,13 @@ export class CarsService {
         plateNormalized,
         status: 'STOCK',
         price: BigInt(dto.price || 0),
-        purchasePrice: BigInt(dto.purchase_price || 0),
-        mileage: dto.mileage ?? null,
-        color: dto.color || '',
-        vin: dto.vin || '',
-        photo: dto.photo || '',
-        note: dto.note || '',
       },
     });
 
     return this.formatCar(car, 0);
   }
 
-  async updateCar(dealershipId: number, id: number, dto: UpdateCarDto) {
+  async updateCar(dealershipId: string, id: string, dto: UpdateCarDto) {
     const car = await this.prisma.car.findFirst({
       where: { id, dealershipId, deletedAt: null },
     });
@@ -225,13 +214,6 @@ export class CarsService {
       data.plateNormalized = normalizePlate(dto.plate);
     }
     if (dto.price !== undefined) data.price = BigInt(dto.price);
-    if (dto.purchase_price !== undefined)
-      data.purchasePrice = BigInt(dto.purchase_price);
-    if (dto.mileage !== undefined) data.mileage = dto.mileage;
-    if (dto.color !== undefined) data.color = dto.color;
-    if (dto.vin !== undefined) data.vin = dto.vin;
-    if (dto.photo !== undefined) data.photo = dto.photo;
-    if (dto.note !== undefined) data.note = dto.note;
 
     const updated = await this.prisma.car.update({
       where: { id },
@@ -247,7 +229,7 @@ export class CarsService {
     return this.formatCar(updated, daysInStock);
   }
 
-  async deleteCar(dealershipId: number, id: number) {
+  async deleteCar(dealershipId: string, id: string) {
     const car = await this.prisma.car.findFirst({
       where: { id, dealershipId, deletedAt: null },
     });
@@ -274,7 +256,7 @@ export class CarsService {
     return { message: 'Mashina muvaffaqiyatli oʻchirildi' };
   }
 
-  async getExpenses(dealershipId: number, carId: number) {
+  async getExpenses(dealershipId: string, carId: string) {
     const car = await this.prisma.car.findFirst({
       where: { id: carId, dealershipId, deletedAt: null },
     });
@@ -301,7 +283,7 @@ export class CarsService {
     }));
   }
 
-  async addExpense(dealershipId: number, carId: number, dto: CreateExpenseDto) {
+  async addExpense(dealershipId: string, carId: string, dto: CreateExpenseDto) {
     const car = await this.prisma.car.findFirst({
       where: { id: carId, dealershipId, deletedAt: null },
     });
@@ -333,7 +315,7 @@ export class CarsService {
     };
   }
 
-  async deleteExpense(dealershipId: number, expenseId: number) {
+  async deleteExpense(dealershipId: string, expenseId: string) {
     const expense = await this.prisma.carExpense.findFirst({
       where: { id: expenseId, dealershipId },
     });

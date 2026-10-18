@@ -20,7 +20,7 @@ export class ClientsService {
    * Mijozlar roʻyxati: oxirgi faollik boʻyicha tartiblangan
    * Optimized single-query with no N+1 query overhead
    */
-  async getClients(dealershipId: number) {
+  async getClients(dealershipId: string) {
     const today = getTashkentToday();
 
     const sales = await this.prisma.sale.findMany({
@@ -76,7 +76,7 @@ export class ClientsService {
    * 5.4. GET /debtors
    * Qarzdorlar: overdue (kechikkanlar) va due_today (bugun to'lov kuni)
    */
-  async getDebtors(dealershipId: number) {
+  async getDebtors(dealershipId: string) {
     const today = getTashkentToday();
 
     const sales = await this.prisma.sale.findMany({

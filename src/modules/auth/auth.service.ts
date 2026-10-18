@@ -263,7 +263,7 @@ export class AuthService {
    * 3.3. GET /auth/me
    * Joriy diler ma'lumotlari
    */
-  async getMe(dealershipId: number) {
+  async getMe(dealershipId: string) {
     const dealership = await this.prisma.dealership.findUnique({
       where: { id: dealershipId },
     });
@@ -289,7 +289,7 @@ export class AuthService {
    * 3.3. POST /auth/logout
    */
   async logout(
-    dealershipId: number,
+    dealershipId: string,
     refreshToken?: string,
     deviceToken?: string,
   ) {
@@ -318,7 +318,7 @@ export class AuthService {
    * 3.3. PUT /auth/password
    * 4 xonali PIN ni o'zgartirish
    */
-  async changePassword(dealershipId: number, dto: ChangePasswordDto) {
+  async changePassword(dealershipId: string, dto: ChangePasswordDto) {
     const dealership = await this.prisma.dealership.findUnique({
       where: { id: dealershipId },
     });

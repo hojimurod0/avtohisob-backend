@@ -12,11 +12,10 @@ import {
 import { Type } from 'class-transformer';
 
 export class CreateSaleDto {
-  @ApiProperty({ example: 12, description: 'Mashina ID raqami' })
+  @ApiProperty({ example: '123e4567-e89b-12d3-a456-426614174000', description: 'Mashina ID si' })
   @IsNotEmpty({ message: 'Mashina tanlanishi shart' })
-  @Type(() => Number)
-  @IsInt()
-  car_id!: number;
+  @IsString()
+  car_id!: string;
 
   @ApiProperty({ example: 'Ali Valiyev', description: 'Xaridor ismi' })
   @IsNotEmpty({ message: 'Xaridor ismi kiritilishi shart' })

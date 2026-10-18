@@ -32,7 +32,7 @@ export class DevicesController {
   })
   @ApiResponse({ status: 201, description: 'Token saqlandi' })
   async register(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Body() dto: RegisterDeviceDto,
   ) {
     return this.devicesService.registerDevice(dealershipId, dto);

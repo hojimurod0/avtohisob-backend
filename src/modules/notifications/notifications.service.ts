@@ -27,7 +27,7 @@ export class NotificationsService {
    * 5.7. GET /notifications?page=1&limit=20
    */
   async getNotifications(
-    dealershipId: number,
+    dealershipId: string,
     page: number = 1,
     limit: number = 20,
   ) {
@@ -69,7 +69,7 @@ export class NotificationsService {
   /**
    * 5.7. POST /notifications/:id/read
    */
-  async markAsRead(dealershipId: number, id: number) {
+  async markAsRead(dealershipId: string, id: string) {
     const notification = await this.prisma.notification.findFirst({
       where: { id, dealershipId },
     });
@@ -123,7 +123,7 @@ export class NotificationsService {
     }
   }
 
-  async processDealershipReminders(dealershipId: number, today: string) {
+  async processDealershipReminders(dealershipId: string, today: string) {
     // 1. Fetch active sales with car and payments
     const sales = await this.prisma.sale.findMany({
       where: {
@@ -168,7 +168,7 @@ export class NotificationsService {
   }
 
   private async processPromiseReminders(
-    dealershipId: number,
+    dealershipId: string,
     today: string,
     salesData: Array<{ sale: any; summary: any }>,
   ) {
@@ -205,7 +205,7 @@ export class NotificationsService {
   }
 
   private async processDailyDueReminders(
-    dealershipId: number,
+    dealershipId: string,
     today: string,
     salesData: Array<{ sale: any; summary: any }>,
   ) {
@@ -261,7 +261,7 @@ export class NotificationsService {
   }
 
   private async processDailyOverdueReminders(
-    dealershipId: number,
+    dealershipId: string,
     today: string,
     salesData: Array<{ sale: any; summary: any }>,
   ) {
@@ -329,7 +329,7 @@ export class NotificationsService {
   }
 
   private async sendAndSaveNotification(
-    dealershipId: number,
+    dealershipId: string,
     type: string,
     title: string,
     body: string,

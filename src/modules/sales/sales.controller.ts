@@ -5,7 +5,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseIntPipe,
   Post,
   Put,
   Query,
@@ -46,7 +45,7 @@ export class SalesController {
     description: 'Xaridor ismi, tel yoki mashina raqami',
   })
   async getSales(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Query('status') status?: string,
     @Query('q') q?: string,
   ) {
@@ -70,7 +69,7 @@ export class SalesController {
     summary: 'Yangi sotuv yaratish (DB tranzaksiyada)',
   })
   async createSale(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Body() dto: CreateSaleDto,
   ) {
     return this.salesService.createSale(dealershipId, dto);
@@ -81,8 +80,8 @@ export class SalesController {
     summary: 'Bitta sotuv shartnomasi toʻliq maʼlumotlari',
   })
   async getSaleById(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
   ) {
     return this.salesService.getSaleById(dealershipId, id);
   }
@@ -93,8 +92,8 @@ export class SalesController {
     summary: 'Mijoz toʻlov vaʼda sanasi va izohini kiritish',
   })
   async updatePromise(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
     @Body() dto: PromiseDateDto,
   ) {
     return this.salesService.updatePromise(dealershipId, id, dto);
@@ -107,8 +106,8 @@ export class SalesController {
     summary: 'Sotuvni bekor qilish (Faqat owner)',
   })
   async cancelSale(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
     @Body() dto: CancelSaleDto,
   ) {
     return this.salesService.cancelSale(dealershipId, id, dto.reason);
@@ -119,8 +118,8 @@ export class SalesController {
     summary: 'Hisobchiga yuboriladigan tayyor hisobot matni',
   })
   async getReportText(
-    @CurrentDealershipId() dealershipId: number,
-    @Param('id', ParseIntPipe) id: number,
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
   ) {
     return this.salesService.getReportText(dealershipId, id);
   }

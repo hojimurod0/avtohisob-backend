@@ -15,7 +15,7 @@ export class ClientsController {
   @ApiOperation({
     summary: 'Barcha mijozlar roʻyxati (oxirgi faollik boʻyicha tartiblangan)',
   })
-  async getClients(@CurrentDealershipId() dealershipId: number) {
+  async getClients(@CurrentDealershipId() dealershipId: string) {
     return this.clientsService.getClients(dealershipId);
   }
 
@@ -23,7 +23,7 @@ export class ClientsController {
   @ApiOperation({
     summary: 'Qarzdorlar (kechikkanlar va bugun toʻlov kuni boʻlganlar)',
   })
-  async getDebtors(@CurrentDealershipId() dealershipId: number) {
+  async getDebtors(@CurrentDealershipId() dealershipId: string) {
     return this.clientsService.getDebtors(dealershipId);
   }
 }

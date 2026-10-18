@@ -18,11 +18,11 @@ export class ReportsController {
 
   @Get('cash')
   @ApiOperation({
-    summary: 'Kassa sahifasining hamma maʼlumoti (bitta soʻrov)',
+    summary: 'Kassa sahifasining barcha maʼlumoti (bitta soʻrov bilan)',
   })
   @ApiQuery({ name: 'date', required: false, description: 'Sana (YYYY-MM-DD)' })
   async getCashReport(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Query('date') date?: string,
   ) {
     return this.reportsService.getCashReport(dealershipId, date);
@@ -34,7 +34,7 @@ export class ReportsController {
   })
   @ApiQuery({ name: 'date', required: false, description: 'Sana (YYYY-MM-DD)' })
   async getTodayPayments(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Query('date') date?: string,
   ) {
     return this.reportsService.getTodayPayments(dealershipId, date);
@@ -48,10 +48,10 @@ export class ReportsController {
   @ApiQuery({
     name: 'mode',
     required: false,
-    description: 'plan (hammasi) yoki left (faqat qolganlar)',
+    description: 'plan (barchasi) yoki left (faqat qolganlar)',
   })
   async getMonthReport(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Query('month') month?: string,
     @Query('mode') mode?: 'plan' | 'left',
   ) {
@@ -62,7 +62,7 @@ export class ReportsController {
   @ApiOperation({
     summary: 'Kechikkan toʻlovlar roʻyxati',
   })
-  async getOverdueReport(@CurrentDealershipId() dealershipId: number) {
+  async getOverdueReport(@CurrentDealershipId() dealershipId: string) {
     return this.reportsService.getOverdueReport(dealershipId);
   }
 }

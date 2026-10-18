@@ -78,7 +78,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Joriy diler maʼlumotlari',
   })
-  async getMe(@CurrentDealershipId() dealershipId: number) {
+  async getMe(@CurrentDealershipId() dealershipId: string) {
     return this.authService.getMe(dealershipId);
   }
 
@@ -90,7 +90,7 @@ export class AuthController {
     summary: 'Tizimdan chiqish',
   })
   async logout(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Body('refresh_token') refreshToken?: string,
     @Body('device_token') deviceToken?: string,
   ) {
@@ -99,13 +99,13 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('JWT-auth')
-  @Put('password')
+  @Put('change-password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'PIN kodni oʻzgartirish',
+    summary: 'Parolni oʻzgartirish',
   })
   async changePassword(
-    @CurrentDealershipId() dealershipId: number,
+    @CurrentDealershipId() dealershipId: string,
     @Body() dto: ChangePasswordDto,
   ) {
     return this.authService.changePassword(dealershipId, dto);

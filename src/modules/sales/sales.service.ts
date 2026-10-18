@@ -99,7 +99,7 @@ export class SalesService {
   /**
    * 5.2. POST /sales (Transaction)
    */
-  async createSale(dealershipId: number, dto: CreateSaleDto) {
+  async createSale(dealershipId: string, dto: CreateSaleDto) {
     const isPlan = dto.type === 'plan';
     const price = Number(dto.price);
     const downPayment = Number(dto.down_payment || 0);
@@ -245,7 +245,7 @@ export class SalesService {
   }
 
   private async sendSaleCreatedPush(
-    dealershipId: number,
+    dealershipId: string,
     sale: any,
   ) {
     const devices = await this.prisma.deviceToken.findMany({
@@ -297,7 +297,7 @@ export class SalesService {
   /**
    * 5.2. GET /sales
    */
-  async getSales(dealershipId: number, status?: string, q?: string) {
+  async getSales(dealershipId: string, status?: string, q?: string) {
     const where: any = {
       dealershipId,
     };
@@ -341,7 +341,7 @@ export class SalesService {
   /**
    * 5.2. GET /sales/:id
    */
-  async getSaleById(dealershipId: number, id: number) {
+  async getSaleById(dealershipId: string, id: string) {
     const sale = await this.prisma.sale.findFirst({
       where: { id, dealershipId },
       include: {
@@ -411,7 +411,7 @@ export class SalesService {
   /**
    * 5.2. PUT /sales/:id/promise
    */
-  async updatePromise(dealershipId: number, id: number, dto: PromiseDateDto) {
+  async updatePromise(dealershipId: string, id: string, dto: PromiseDateDto) {
     const sale = await this.prisma.sale.findFirst({
       where: { id, dealershipId },
     });
@@ -447,7 +447,7 @@ export class SalesService {
   /**
    * 5.2. POST /sales/:id/cancel (Owner only)
    */
-  async cancelSale(dealershipId: number, id: number, reason: string) {
+  async cancelSale(dealershipId: string, id: string, reason: string) {
     const sale = await this.prisma.sale.findFirst({
       where: { id, dealershipId },
     });
@@ -510,7 +510,7 @@ export class SalesService {
   /**
    * 5.2 & 8. GET /sales/:id/report-text
    */
-  async getReportText(dealershipId: number, id: number) {
+  async getReportText(dealershipId: string, id: string) {
     const sale = await this.prisma.sale.findFirst({
       where: { id, dealershipId },
       include: {

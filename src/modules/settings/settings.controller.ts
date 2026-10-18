@@ -22,7 +22,7 @@ export class SettingsController {
   @Get()
   @ApiOperation({ summary: 'Dilerlik sozlamalarini olish' })
   @ApiResponse({ status: 200, description: 'Sozlamalar qaytarildi' })
-  async getSettings(@CurrentDealership() dealershipId: number) {
+  async getSettings(@CurrentDealership() dealershipId: string) {
     return this.settingsService.getSettings(dealershipId);
   }
 
@@ -31,7 +31,7 @@ export class SettingsController {
   @ApiOperation({ summary: 'Dilerlik sozlamalarini yangilash (faqat owner)' })
   @ApiResponse({ status: 200, description: 'Sozlamalar yangilandi' })
   async updateSettings(
-    @CurrentDealership() dealershipId: number,
+    @CurrentDealership() dealershipId: string,
     @Body() dto: UpdateSettingsDto,
   ) {
     return this.settingsService.updateSettings(dealershipId, dto);
