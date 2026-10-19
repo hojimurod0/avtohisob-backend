@@ -21,6 +21,24 @@ export interface JwtConfig {
   refreshTokenExpiresDays: number;
 }
 
+export interface OtpConfig {
+  codeLength: number;
+  maxPerHour: number;
+  maxVerifyAttempts: number;
+  expiresSeconds: number;
+  resendIntervalSeconds: number;
+}
+
+export interface SmsConfig {
+  provider: 'eskiz' | 'devsms';
+  eskizEmail: string;
+  eskizPassword: string;
+  eskizFrom: string;
+  devsmsToken: string | null;
+  devsmsServiceName: string;
+  devsmsFrom: string;
+}
+
 export interface ThrottlerConfig {
   ttl: number; // in milliseconds
   limit: number;

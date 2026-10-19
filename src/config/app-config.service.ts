@@ -5,7 +5,9 @@ import {
   Environment,
   FirebaseConfig,
   JwtConfig,
+  OtpConfig,
   ServerConfig,
+  SmsConfig,
   ThrottlerConfig,
 } from './app-config.interface.js';
 
@@ -17,6 +19,8 @@ export class AppConfigService {
   private readonly _server: ServerConfig;
   private readonly _database: DatabaseConfig;
   private readonly _jwt: JwtConfig;
+  private readonly _otp: OtpConfig;
+  private readonly _sms: SmsConfig;
   private readonly _throttler: ThrottlerConfig;
   private readonly _cache: CacheConfig;
   private readonly _firebase: FirebaseConfig;
@@ -95,18 +99,46 @@ export class AppConfigService {
       refreshTokenExpiresDays: refreshExpiresDays,
     };
 
-    // 4. Throttler / Rate Limit Configuration
+    // 4. OTP Security & Limits Configuration
+    this._otp = {
+      codeLength: this.getNumber('OTP_CODE_LENGTH', 6),
+      maxPerHour: this.getNumber('OTP_MAX_PER_HOUR', 5),
+      maxVerifyAttempts: this.getNumber('OTP_MAX_VERIFY_ATTEMPTS', 5),
+      expiresSeconds: this.getNumber('OTP_EXPIRES_SECONDS', 300),
+      resendIntervalSeconds: this.getNumber('OTP_RESEND_INTERVAL_SECONDS', 60),
+    };
+
+    // 5. SMS Providers Configuration
+    const rawProvider = (process.env.SMS_PROVIDER || 'eskiz')
+      .trim()
+      .toLowerCase();
+
+    const smsProvider: 'eskiz' | 'devsms' =
+      rawProvider === 'devsms' ? 'devsms' : 'eskiz';
+
+    this._sms = {
+      provider: smsProvider,
+      eskizEmail: process.env.ESKIZ_EMAIL?.trim() || '',
+      eskizPassword: process.env.ESKIZ_PASSWORD?.trim() || '',
+      eskizFrom: process.env.ESKIZ_FROM?.trim() || '4546',
+      devsmsToken: process.env.DEVSMS_TOKEN?.trim() || null,
+      devsmsServiceName:
+        process.env.DEVSMS_SERVICE_NAME?.trim() || 'AvtoDiler',
+      devsmsFrom: process.env.DEVSMS_FROM?.trim() || '4546',
+    };
+
+    // 6. Throttler / Rate Limit Configuration
     this._throttler = {
       ttl: this.getNumber('THROTTLE_TTL', 60000),
       limit: this.getNumber('THROTTLE_LIMIT', 100),
     };
 
-    // 5. Caching Configuration
+    // 7. Caching Configuration
     this._cache = {
       ttl: this.getNumber('CACHE_TTL', 60000),
     };
 
-    // 6. Firebase Configuration
+    // 8. Firebase Configuration
     this._firebase = {
       projectId: process.env.FIREBASE_PROJECT_ID?.trim() || '',
       clientEmail: process.env.FIREBASE_CLIENT_EMAIL?.trim() || '',
@@ -133,6 +165,14 @@ export class AppConfigService {
     return this._jwt;
   }
 
+  get otp(): OtpConfig {
+    return this._otp;
+  }
+
+  get sms(): SmsConfig {
+    return this._sms;
+  }
+
   get throttler(): ThrottlerConfig {
     return this._throttler;
   }
@@ -143,6 +183,14 @@ export class AppConfigService {
 
   get firebase(): FirebaseConfig {
     return this._firebase;
+  }
+
+  get isDev(): boolean {
+    return this._server.isDev;
+  }
+
+  get isProd(): boolean {
+    return this._server.isProd;
   }
 
   /**
