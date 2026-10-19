@@ -13,7 +13,10 @@ import {
   getTashkentToday,
   parseDateString,
 } from '../../common/helpers/tashkent-date.helper.js';
-import { normalizePlate } from '../../common/helpers/format.helper.js';
+import {
+  isSpecialPlate,
+  normalizePlate,
+} from '../../common/helpers/format.helper.js';
 import {
   buildPaginatedResult,
   parsePagination,
@@ -168,21 +171,23 @@ export class CarsService {
   async createCar(dealershipId: string, dto: CreateCarDto) {
     const plateNormalized = normalizePlate(dto.plate);
 
-    // Check if duplicate plate exists in stock
-    const existingInStock = await this.prisma.car.findFirst({
-      where: {
-        dealershipId,
-        plateNormalized,
-        status: 'STOCK',
-        deletedAt: null,
-      },
-    });
-
-    if (existingInStock) {
-      throw new ConflictException({
-        code: 'CAR_ALREADY_IN_STOCK',
-        message: 'Bu davlat raqamli mashina omborda mavjud',
+    // Check if duplicate plate exists in stock (only for real, non-special license plates)
+    if (!isSpecialPlate(plateNormalized)) {
+      const existingInStock = await this.prisma.car.findFirst({
+        where: {
+          dealershipId,
+          plateNormalized,
+          status: 'STOCK',
+          deletedAt: null,
+        },
       });
+
+      if (existingInStock) {
+        throw new ConflictException({
+          code: 'CAR_ALREADY_IN_STOCK',
+          message: 'Bu davlat raqamli mashina omborda mavjud',
+        });
+      }
     }
 
     const car = await this.prisma.car.create({
@@ -223,9 +228,29 @@ export class CarsService {
     if (dto.model !== undefined) data.model = dto.model;
     if (dto.year !== undefined) data.year = dto.year;
     if (dto.plate !== undefined) {
+      const plateNormalized = normalizePlate(dto.plate);
+      if (!isSpecialPlate(plateNormalized)) {
+        const existingInStock = await this.prisma.car.findFirst({
+          where: {
+            id: { not: id },
+            dealershipId,
+            plateNormalized,
+            status: 'STOCK',
+            deletedAt: null,
+          },
+        });
+
+        if (existingInStock) {
+          throw new ConflictException({
+            code: 'CAR_ALREADY_IN_STOCK',
+            message: 'Bu davlat raqamli mashina omborda mavjud',
+          });
+        }
+      }
       data.plate = dto.plate;
-      data.plateNormalized = normalizePlate(dto.plate);
+      data.plateNormalized = plateNormalized;
     }
+    
     if (dto.price !== undefined) data.price = BigInt(dto.price);
 
     const updated = await this.prisma.car.update({
