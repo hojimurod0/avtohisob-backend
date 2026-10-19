@@ -14,6 +14,11 @@ import {
   parseDateString,
 } from '../../common/helpers/tashkent-date.helper.js';
 import { normalizePlate } from '../../common/helpers/format.helper.js';
+import {
+  buildPaginatedResult,
+  parsePagination,
+} from '../../common/helpers/pagination.helper.js';
+import { GetCarsDto } from './dto/get-cars.dto.js';
 
 @Injectable()
 export class CarsService {
@@ -58,20 +63,21 @@ export class CarsService {
     };
   }
 
-  async getCars(dealershipId: string, status?: string, q?: string) {
+  async getCars(dealershipId: string, query?: GetCarsDto) {
     const today = getTashkentToday();
+    const { page, limit, skip } = parsePagination(query);
 
     const where: any = {
       dealershipId,
       deletedAt: null,
     };
 
-    if (status && status.toLowerCase() !== 'all') {
-      where.status = status.toUpperCase() as any;
+    if (query?.status && query.status.toLowerCase() !== 'all') {
+      where.status = query.status.toUpperCase() as any;
     }
 
-    if (q && q.trim()) {
-      const search = q.trim();
+    if (query?.q && query.q.trim()) {
+      const search = query.q.trim();
       const searchNormalized = normalizePlate(search);
 
       where.OR = [
@@ -86,32 +92,39 @@ export class CarsService {
       }
     }
 
-    const cars = await this.prisma.car.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        sales: {
-          where: { status: 'ACTIVE' },
-          select: {
-            id: true,
-            buyerName: true,
-            buyerPhone: true,
-            type: true,
-            price: true,
-            saleDate: true,
+    const [cars, totalItems] = await Promise.all([
+      this.prisma.car.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          sales: {
+            where: { status: 'ACTIVE' },
+            select: {
+              id: true,
+              buyerName: true,
+              buyerPhone: true,
+              type: true,
+              price: true,
+              saleDate: true,
+            },
+            take: 1,
           },
-          take: 1,
         },
-      },
-    });
+      }),
+      this.prisma.car.count({ where }),
+    ]);
 
-    return cars.map((car) => {
+    const formattedCars = cars.map((car) => {
       const createdAtStr = formatDateString(car.createdAt);
       const daysInStock = Math.max(0, diffInDays(today, createdAtStr));
       const activeSale = car.sales?.[0] || null;
 
       return this.formatCar(car, daysInStock, activeSale);
     });
+
+    return buildPaginatedResult(formattedCars, totalItems, page, limit);
   }
 
   async getCarById(dealershipId: string, id: string) {

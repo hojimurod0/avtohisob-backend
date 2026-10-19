@@ -15,22 +15,25 @@ import {
 } from '@nestjs/swagger';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { OptionalJwtAuthGuard } from '../../common/guards/optional-jwt-auth.guard.js';
 import { DevicesService } from './devices.service.js';
 import { RegisterDeviceDto } from './dto/register-device.dto.js';
 
-@ApiTags('Devices')
+@ApiTags('Devices (qurilmalar va FCM tokenlar)')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard)
 @Controller('devices')
 export class DevicesController {
   constructor(private readonly devicesService: DevicesService) {}
 
+  @UseGuards(JwtAuthGuard)
   @Post()
   @ApiOperation({
     summary:
       'Qurilma tokenini roʻyxatdan oʻtkazish (login va token yangilanganda)',
+    description:
+      'Ilova login paytida yoki FCM token yangilanganda token, platform (android/ios) va app_version yuboradi.',
   })
-  @ApiResponse({ status: 201, description: 'Token saqlandi' })
+  @ApiResponse({ status: 201, description: 'Token muvaffaqiyatli saqlandi' })
   async register(
     @CurrentDealershipId() dealershipId: string,
     @Body() dto: RegisterDeviceDto,
@@ -38,9 +41,14 @@ export class DevicesController {
     return this.devicesService.registerDevice(dealershipId, dto);
   }
 
+  @UseGuards(OptionalJwtAuthGuard)
   @Delete(':token')
-  @ApiOperation({ summary: 'Qurilma tokenini oʻchirish (logout da)' })
-  @ApiParam({ name: 'token', description: 'FCM qurilma tokeni' })
+  @ApiOperation({
+    summary: 'Qurilma tokenini oʻchirish (logout da)',
+    description:
+      'Logout paytida ilova oʻzining FCM tokenini bazadan oʻchiradi (sessiya eskirgan boʻlsa ham xavfsiz oʻchiradi).',
+  })
+  @ApiParam({ name: 'token', description: 'Oʻchiriladigan FCM qurilma tokeni' })
   @ApiResponse({ status: 200, description: 'Token oʻchirildi' })
   async remove(@Param('token') token: string) {
     return this.devicesService.removeDevice(token);

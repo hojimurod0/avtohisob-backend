@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiOkResponse,
   ApiOperation,
   ApiQuery,
   ApiTags,
@@ -18,6 +19,8 @@ import {
 import { PaymentsService } from './payments.service.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
 import { VoidPaymentDto } from './dto/void-payment.dto.js';
+import { GetPaymentsDto } from './dto/get-payments.dto.js';
+import { PaginatedPaymentsResponseDto } from './dto/payments-response.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
@@ -86,23 +89,19 @@ export class PaymentsController {
   }
 
   @Get('payments')
-  @ApiOperation({ summary: 'Davr boʻyicha toʻlovlar roʻyxati (kassa uchun)' })
-  @ApiQuery({
-    name: 'from',
-    required: false,
-    description: 'Boshlanish sanasi (YYYY-MM-DD)',
+  @ApiOperation({
+    summary: 'Davr boʻyicha toʻlovlar roʻyxati (kassa uchun, sahifalangan)',
+    description: 'Toʻlovlar roʻyxatini sana oraligʻi va page/limit boʻyicha sahifalab olish.',
   })
-  @ApiQuery({
-    name: 'to',
-    required: false,
-    description: 'Tugash sanasi (YYYY-MM-DD)',
+  @ApiOkResponse({
+    type: PaginatedPaymentsResponseDto,
+    description: 'Sahifalangan toʻlovlar roʻyxati',
   })
   async getPayments(
     @CurrentDealershipId() dealershipId: string,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
+    @Query() query: GetPaymentsDto,
   ) {
-    return this.paymentsService.getPayments(dealershipId, from, to);
+    return this.paymentsService.getPayments(dealershipId, query);
   }
 
   @Get('payments/:id/receipt')

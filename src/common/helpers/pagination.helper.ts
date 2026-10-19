@@ -11,13 +11,14 @@ export interface ParsedPagination {
 
 /**
  * Sahifalash parametrlarini xavfsiz hisoblash
+ * Standart: page >= 1, 1 <= limit <= 100 (default: 50)
  */
 export function parsePagination(query?: {
   page?: number | string;
   limit?: number | string;
 }): ParsedPagination {
   const page = Math.max(1, Number(query?.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(query?.limit) || 20));
+  const limit = Math.max(1, Math.min(100, Number(query?.limit) || 50));
   const skip = (page - 1) * limit;
 
   return { page, limit, skip };
@@ -25,22 +26,25 @@ export function parsePagination(query?: {
 
 /**
  * Standart sahifalangan javob obyektini yaratish
+ * Format: { data: [...], meta: { page, limit, total, total_pages } }
  */
 export function buildPaginatedResult<T>(
-  items: T[],
-  totalItems: number,
+  data: T[],
+  total: number,
   page: number,
   limit: number,
 ): PaginatedResponse<T> {
-  const pagination: PaginationMeta = {
+  const total_pages = Math.ceil(total / limit) || 1;
+
+  const meta: PaginationMeta = {
     page,
     limit,
-    total_items: totalItems,
-    total_pages: Math.ceil(totalItems / limit) || 1,
+    total,
+    total_pages,
   };
 
   return {
-    items,
-    pagination,
+    data,
+    meta,
   };
 }

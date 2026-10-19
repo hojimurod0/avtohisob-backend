@@ -22,6 +22,7 @@ import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { Throttle } from '@nestjs/throttler';
 
 @ApiTags('Auth (autentifikatsiya)')
 @Controller('auth')
@@ -44,6 +45,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

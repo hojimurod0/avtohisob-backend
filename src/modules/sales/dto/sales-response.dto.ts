@@ -1,0 +1,113 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PaginationMetaDto } from '../../../common/dto/pagination.dto.js';
+import { CarItemDto } from '../../cars/dto/cars-response.dto.js';
+
+export class SaleCarShortDto {
+  @ApiProperty({ example: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Chevrolet Cobalt' })
+  model!: string;
+
+  @ApiProperty({ example: 2023 })
+  year!: number;
+
+  @ApiProperty({ example: '01A777AA' })
+  plate!: string;
+}
+
+export class SaleSummaryItemDto {
+  @ApiProperty({ example: 140000000 })
+  total!: number;
+
+  @ApiProperty({ example: 45000000 })
+  paid!: number;
+
+  @ApiProperty({ example: 95000000 })
+  remaining!: number;
+
+  @ApiProperty({ example: false })
+  is_overdue!: boolean;
+
+  @ApiProperty({ example: 0 })
+  overdue_amount!: number;
+
+  @ApiProperty({ example: 0 })
+  overdue_days!: number;
+}
+
+export class SaleItemDto {
+  @ApiProperty({ example: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'uuid' })
+  car_id!: string;
+
+  @ApiProperty({ type: SaleCarShortDto })
+  car!: SaleCarShortDto;
+
+  @ApiProperty({ example: 'Abror Toshmatov' })
+  buyer_name!: string;
+
+  @ApiProperty({ example: '+998901234567' })
+  buyer_phone!: string;
+
+  @ApiProperty({ example: 'plan', enum: ['cash', 'plan'] })
+  type!: string;
+
+  @ApiProperty({ example: '2026-10-15' })
+  sale_date!: string;
+
+  @ApiProperty({ example: 140000000 })
+  price!: number;
+
+  @ApiProperty({ example: 35000000 })
+  down_payment!: number;
+
+  @ApiPropertyOptional({ example: 35000000, nullable: true })
+  actual_down_payment?: number | null;
+
+  @ApiProperty({ example: 24 })
+  months!: number;
+
+  @ApiPropertyOptional({ example: '2026-11-15', nullable: true })
+  first_due_date?: string | null;
+
+  @ApiProperty({ example: 4375000 })
+  monthly_payment!: number;
+
+  @ApiProperty({ example: 4375000 })
+  last_payment!: number;
+
+  @ApiProperty({ example: 105000000 })
+  financed!: number;
+
+  @ApiProperty({ example: 'UZS' })
+  currency!: string;
+
+  @ApiPropertyOptional({ example: '' })
+  note?: string;
+
+  @ApiPropertyOptional({ example: null, nullable: true })
+  promise_date?: string | null;
+
+  @ApiPropertyOptional({ example: '' })
+  promise_note?: string;
+
+  @ApiProperty({ example: 'active', enum: ['active', 'closed', 'cancelled'] })
+  status!: string;
+
+  @ApiProperty({ example: '2026-10-15T12:00:00.000Z' })
+  created_at!: Date;
+
+  @ApiProperty({ type: SaleSummaryItemDto })
+  summary!: SaleSummaryItemDto;
+}
+
+export class PaginatedSalesResponseDto {
+  @ApiProperty({ type: [SaleItemDto], description: 'Sotuvlar roʻyxati' })
+  data!: SaleItemDto[];
+
+  @ApiProperty({ type: PaginationMetaDto, description: 'Sahifalash maʼlumotlari' })
+  meta!: PaginationMetaDto;
+}
