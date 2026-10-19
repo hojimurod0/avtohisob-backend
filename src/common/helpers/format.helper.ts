@@ -51,6 +51,38 @@ export function normalizePlate(plate: string | null | undefined): string {
   return plate.replace(/\s+/g, '').toUpperCase();
 }
 
+export const SPECIAL_PLATES = new Set([
+  'RAQAMSIZ',
+  'BEZNOMER',
+  'BEZ_NOMER',
+  'BEZ-NOMER',
+  'BEZ',
+  'NOPLATE',
+  'NO_PLATE',
+  '-',
+  '',
+]);
+
+/**
+ * Checks if a vehicle license plate is a placeholder/special plate (e.g., numberless or transit)
+ * where uniqueness checks in stock should NOT be applied.
+ */
+export function isSpecialPlate(plate: string | null | undefined): boolean {
+  if (!plate) return true;
+  const p = normalizePlate(plate);
+  if (!p) return true;
+  if (SPECIAL_PLATES.has(p)) return true;
+  if (
+    p.startsWith('RAQAMSIZ') ||
+    p.startsWith('BEZNOMER') ||
+    p.startsWith('TRANZIT') ||
+    p.startsWith('TRANSIT')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Normalizes phone number into international standard e.g. "+998901234567"
  */
