@@ -5,7 +5,7 @@ import {
   Environment,
   FirebaseConfig,
   JwtConfig,
-  OtpConfig,
+
   ServerConfig,
   SmsConfig,
   ThrottlerConfig,
@@ -19,7 +19,7 @@ export class AppConfigService {
   private readonly _server: ServerConfig;
   private readonly _database: DatabaseConfig;
   private readonly _jwt: JwtConfig;
-  private readonly _otp: OtpConfig;
+
   private readonly _sms: SmsConfig;
   private readonly _throttler: ThrottlerConfig;
   private readonly _cache: CacheConfig;
@@ -99,14 +99,6 @@ export class AppConfigService {
       refreshTokenExpiresDays: refreshExpiresDays,
     };
 
-    // 4. OTP Security & Limits Configuration
-    this._otp = {
-      codeLength: this.getNumber('OTP_CODE_LENGTH', 6),
-      maxPerHour: this.getNumber('OTP_MAX_PER_HOUR', 5),
-      maxVerifyAttempts: this.getNumber('OTP_MAX_VERIFY_ATTEMPTS', 5),
-      expiresSeconds: this.getNumber('OTP_EXPIRES_SECONDS', 300),
-      resendIntervalSeconds: this.getNumber('OTP_RESEND_INTERVAL_SECONDS', 60),
-    };
 
     // 5. SMS Providers Configuration
     const rawProvider = (process.env.SMS_PROVIDER || 'eskiz')
@@ -165,9 +157,6 @@ export class AppConfigService {
     return this._jwt;
   }
 
-  get otp(): OtpConfig {
-    return this._otp;
-  }
 
   get sms(): SmsConfig {
     return this._sms;

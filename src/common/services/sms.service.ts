@@ -47,22 +47,13 @@ export class SmsService {
     phone: string,
     message: string,
     retryCount = 0,
-    otpCode?: string,
   ): Promise<boolean> {
     const isDev = this.configService.isDev;
     const provider = this.configService.sms.provider;
 
     if (provider === 'devsms') {
       try {
-        if (otpCode) {
-          await this.devSmsService.sendUniversalOtp(phone, otpCode, {
-            serviceName: this.configService.sms.devsmsServiceName,
-            templateType: 4,
-          });
-        } else {
-          await this.devSmsService.sendSms(phone, message);
-        }
-
+        await this.devSmsService.sendSms(phone, message);
         return true;
       } catch (devError: any) {
         this.logger.error(`[DevSMS Router Xatosi] ${phone}:`, devError.message);
@@ -93,7 +84,7 @@ export class SmsService {
     } catch (error: any) {
       if (error.response?.status === 401 && retryCount < 1) {
         this.eskizToken = null;
-        return this.sendSms(phone, message, retryCount + 1, otpCode);
+        return this.sendSms(phone, message, retryCount + 1);
       }
 
       this.logger.error(
@@ -103,16 +94,11 @@ export class SmsService {
 
       if (this.configService.sms.devsmsToken) {
         this.logger.warn(
-          `[SMS Fallback] Eskiz xatosi tufayli DevSMS zaxira provayderiga yoʻnaltirilmoqda...`,
+          `[SMS Fallback] Eskiz xatosi tufayli DevSMS zaxira provayderiga yo‘naltirilmoqda...`,
         );
 
         try {
-          if (otpCode) {
-            await this.devSmsService.sendUniversalOtp(phone, otpCode);
-          } else {
-            await this.devSmsService.sendSms(phone, message);
-          }
-
+          await this.devSmsService.sendSms(phone, message);
           return true;
         } catch {}
       }
@@ -129,22 +115,5 @@ export class SmsService {
         'SMS yuborishda xatolik yuz berdi',
       );
     }
-  }
-
-  async sendOtp(
-    phone: string,
-    otpCode: string,
-    customMessage?: string,
-  ): Promise<boolean> {
-    const provider = this.configService.sms.provider;
-    const serviceName =
-      this.configService.sms.devsmsServiceName || 'Avto Diler';
-    const message =
-      customMessage ||
-      (provider === 'devsms'
-        ? `${serviceName} tasdiqlash kodi: ${otpCode}`
-        : `Bu Eskiz dan test: ${otpCode}`);
-
-    return this.sendSms(phone, message, 0, otpCode);
   }
 }
