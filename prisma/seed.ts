@@ -20,22 +20,7 @@ function calculatePlan(price: number, down: number, months: number) {
 }
 
 async function main() {
-  console.log(
-    '>> [SEED] AvtoDiler yangi to\u2018liq mock ma\u2018lumotlarini tozalash va yuklash...',
-  );
-
-  // 1. Clean existing records in reverse dependency order
-  await prisma.auditLog.deleteMany({});
-  await prisma.notification.deleteMany({});
-  await prisma.deviceToken.deleteMany({});
-  await prisma.payment.deleteMany({});
-  await prisma.sale.deleteMany({});
-  await prisma.carExpense.deleteMany({});
-  await prisma.car.deleteMany({});
-  await prisma.refreshToken.deleteMany({});
-  await prisma.dealership.deleteMany({});
-
-  // 2. Dealership (Diler hisobi: +998940090356, PIN: 7777)
+  // Dealership (Diler hisobi: +998940090356, PIN: 7777)
   const passwordHash = await bcrypt.hash('7777', 10);
   const dealership = await prisma.dealership.create({
     data: {

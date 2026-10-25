@@ -1,6 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PaginationMetaDto } from '../../../common/dto/pagination.dto.js';
-import { CarItemDto } from '../../cars/dto/cars-response.dto.js';
 
 export class SaleCarShortDto {
   @ApiProperty({ example: 'uuid' })
@@ -51,6 +50,15 @@ export class SaleItemDto {
 
   @ApiProperty({ example: '+998901234567' })
   buyer_phone!: string;
+
+  @ApiProperty({ example: 'AD1234567' })
+  passport_number!: string;
+
+  @ApiProperty({ example: '50208037340059' })
+  passport_pinfl!: string;
+
+  @ApiProperty({ example: '/sales/uuid/passport-photo' })
+  passport_photo!: string;
 
   @ApiProperty({ example: 'plan', enum: ['cash', 'plan'] })
   type!: string;
@@ -108,6 +116,9 @@ export class PaginatedSalesResponseDto {
   @ApiProperty({ type: [SaleItemDto], description: 'Sotuvlar roʻyxati' })
   data!: SaleItemDto[];
 
-  @ApiProperty({ type: PaginationMetaDto, description: 'Sahifalash maʼlumotlari' })
+  @ApiProperty({
+    type: PaginationMetaDto,
+    description: 'Sahifalash maʼlumotlari',
+  })
   meta!: PaginationMetaDto;
 }

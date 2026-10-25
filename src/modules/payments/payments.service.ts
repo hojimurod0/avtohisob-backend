@@ -17,6 +17,7 @@ import {
 } from '../../common/helpers/pagination.helper.js';
 import {
   formatDateString,
+  getTashkentToday,
   parseDateString,
 } from '../../common/helpers/tashkent-date.helper.js';
 import {
@@ -170,6 +171,7 @@ export class PaymentsService {
       sale,
       dto.amount,
       dto.method,
+      result.payment,
     ).catch(() => null);
 
     // 6. Recalculate summary with new payment
@@ -190,6 +192,7 @@ export class PaymentsService {
     sale: any,
     amount: number,
     method?: string,
+    payment?: any,
   ) {
     const devices = await this.prisma.deviceToken.findMany({
       where: {
@@ -200,24 +203,60 @@ export class PaymentsService {
     const tokens = devices.map((d) => d.token);
     if (tokens.length === 0) return;
 
+    const todayStr = getTashkentToday();
+    const todayDate = parseDateString(todayStr);
+
+    const todayPayments = await this.prisma.payment.findMany({
+      where: {
+        saleId: sale.id,
+        date: todayDate,
+        isVoided: false,
+      },
+    });
+
+    const paymentCount = todayPayments.length;
+    const totalTodayAmount = todayPayments.reduce(
+      (sum, p) => sum + Number(p.contractAmount ?? p.amount),
+      0,
+    );
+
     const methodLabel =
-      method === 'card' ? 'Karta' : method === 'transfer' ? 'Oʻtkazma' : 'Naqd';
-    const title = 'Toʻlov qabul qilindi';
-    const body = `${sale.buyerName} — ${formatMoney(amount)} (${methodLabel})`;
+      method === 'card' ? 'Karta' : method === 'transfer' ? 'O‘tkazma' : 'Naqd';
+    let title = 'To‘lov qabul qilindi';
+    let body = `${sale.buyerName} — ${formatMoney(amount)} (${methodLabel})`;
+
+    if (paymentCount >= 2) {
+      title = `${sale.buyerName}: ${paymentCount} ta to‘lov`;
+      body = `Bugun jami ${formatMoney(totalTodayAmount)} to‘landi`;
+    }
 
     const notificationId = crypto.randomUUID();
-    const pushData = {
+    const pushData: Record<string, string> = {
       type: 'payment',
       sale_id: String(sale.id),
       notification_id: notificationId,
       screen: 'contract',
     };
 
+    if (payment) {
+      pushData.payment_id = String(payment.id);
+      pushData.amount = String(payment.contractAmount ?? payment.amount ?? amount);
+      pushData.receipt_number = String(payment.receiptNumber || '');
+      pushData.date = payment.date ? formatDateString(payment.date) : todayStr;
+    }
+
+    const androidTag = `payment-${sale.id}-${todayStr}`;
+    const collapseKey = `payment-${sale.id}`;
+
     const invalidTokens = await this.firebase.sendMulticast(
       tokens,
       title,
       body,
       pushData,
+      {
+        androidTag,
+        collapseKey,
+      },
     );
 
     if (invalidTokens.length > 0) {
@@ -251,21 +290,21 @@ export class PaymentsService {
     if (!payment) {
       throw new NotFoundException({
         code: 'PAYMENT_NOT_FOUND',
-        message: 'Toʻlov topilmadi',
+        message: 'To‘lov topilmadi',
       });
     }
 
     if (payment.isVoided) {
       throw new ConflictException({
         code: 'PAYMENT_ALREADY_VOIDED',
-        message: 'Toʻlov allaqachon bekor qilingan',
+        message: 'To‘lov allaqachon bekor qilingan',
       });
     }
 
     if (String(payment.kind).toUpperCase() !== 'INSTALLMENT') {
       throw new BadRequestException({
         code: 'CANNOT_VOID_INITIAL_PAYMENT',
-        message: 'Faqat oylik toʻlovlarni bekor qilish mumkin',
+        message: 'Faqat oylik to‘lovlarni bekor qilish mumkin',
       });
     }
 
@@ -306,7 +345,7 @@ export class PaymentsService {
       dto.reason,
     ).catch(() => null);
 
-    return { message: 'Toʻlov muvaffaqiyatli bekor qilindi' };
+    return { message: 'To‘lov muvaffaqiyatli bekor qilindi' };
   }
 
   private async sendPaymentVoidedPush(
@@ -324,13 +363,22 @@ export class PaymentsService {
     const tokens = owners.map((d) => d.token);
     if (tokens.length === 0) return;
 
-    const title = 'Toʻlov bekor qilindi';
+    const todayStr = getTashkentToday();
+    const title = 'To‘lov bekor qilindi';
     const body = `${sale.buyerName} — ${formatMoney(amount)}. Sabab: ${reason}`;
 
-    await this.firebase.sendMulticast(tokens, title, body, {
+    const pushData = {
       type: 'payment_voided',
       screen: 'contract',
       sale_id: String(sale.id),
+    };
+
+    const androidTag = `payment-${sale.id}-${todayStr}`;
+    const collapseKey = `payment-${sale.id}`;
+
+    await this.firebase.sendMulticast(tokens, title, body, pushData, {
+      androidTag,
+      collapseKey,
     });
 
     await this.prisma.notification.create({
@@ -339,15 +387,12 @@ export class PaymentsService {
         type: 'payment_voided',
         title,
         body,
-        data: { sale_id: sale.id, screen: 'contract' },
+        data: pushData,
       },
     });
   }
 
-  async getPayments(
-    dealershipId: string,
-    query: GetPaymentsDto = {},
-  ) {
+  async getPayments(dealershipId: string, query: GetPaymentsDto = {}) {
     const { page, limit, skip } = parsePagination(query);
 
     const where: any = {

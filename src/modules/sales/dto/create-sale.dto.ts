@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsInt,
   IsNotEmpty,
@@ -12,7 +12,10 @@ import {
 import { Type } from 'class-transformer';
 
 export class CreateSaleDto {
-  @ApiProperty({ example: '123e4567-e89b-12d3-a456-426614174000', description: 'Mashina ID si' })
+  @ApiProperty({
+    example: '123e4567-e89b-12d3-a456-426614174000',
+    description: 'Mashina ID si',
+  })
   @IsNotEmpty({ message: 'Mashina tanlanishi shart' })
   @IsString()
   car_id!: string;
@@ -37,7 +40,6 @@ export class CreateSaleDto {
       'Telefon raqami +998 bilan boshlanishi va 9 ta raqamdan iborat boʻlishi kerak',
   })
   buyer_phone?: string;
-
 
   @ApiProperty({
     example: 'plan',
@@ -107,4 +109,22 @@ export class CreateSaleDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @ApiPropertyOptional({
+    example: 'AD1234567',
+    description: 'Pasport / ID-karta raqami (2 ta harf, 7 ta raqam)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  passport_number?: string;
+
+  @ApiPropertyOptional({
+    example: '50208037340059',
+    description: 'JShShIR (14 ta raqam)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  passport_pinfl?: string;
 }
