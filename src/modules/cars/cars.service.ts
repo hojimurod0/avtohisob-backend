@@ -269,29 +269,54 @@ export class CarsService {
 
   async deleteCar(dealershipId: string, id: string) {
     const car = await this.prisma.car.findFirst({
-      where: { id, dealershipId, deletedAt: null },
+      where: { id, dealershipId },
     });
 
     if (!car) {
       throw new NotFoundException({
         code: 'CAR_NOT_FOUND',
-        message: 'Maʼlumot topilmadi',
+        message: 'Ma’lumot topilmadi',
       });
     }
 
     if (String(car.status).toUpperCase() !== 'STOCK') {
       throw new ConflictException({
         code: 'CANNOT_DELETE_SOLD_CAR',
-        message: 'Faqat omborda turgan mashinani oʻchirish mumkin',
+        message: 'Faqat omborda turgan mashinani o‘chirish mumkin',
       });
     }
 
-    await this.prisma.car.update({
-      where: { id },
-      data: { deletedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      // 1. Agar mashinaga bog'langan sotuvlar bo'lsa (masalan, bekor qilingan sotuvlar), ularning to'lovlarini va sotuvini tozalash
+      const sales = await tx.sale.findMany({ where: { carId: id } });
+      const saleIds = sales.map((s) => s.id);
+      if (saleIds.length > 0) {
+        await tx.payment.deleteMany({ where: { saleId: { in: saleIds } } });
+        await tx.sale.deleteMany({ where: { id: { in: saleIds } } });
+      }
+
+      // 2. Mashinaga qilingan xarajatlarni to'liq o'chirish
+      await tx.carExpense.deleteMany({ where: { carId: id } });
+
+      // 3. Mashinaning o'zini bazadan butunlay o'chirish (hard delete)
+      await tx.car.delete({ where: { id } });
+
+      // 4. Audit log
+      await tx.auditLog.create({
+        data: {
+          dealershipId,
+          action: 'car.delete',
+          entity: 'car',
+          entityId: id,
+          payload: {
+            model: car.model,
+            plate: car.plate,
+          },
+        },
+      });
     });
 
-    return { message: 'Mashina muvaffaqiyatli oʻchirildi' };
+    return { message: 'Mashina muvaffaqiyatli o‘chirildi' };
   }
 
   async getExpenses(dealershipId: string, carId: string) {

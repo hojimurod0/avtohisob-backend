@@ -57,6 +57,7 @@ model Dealership {
   accountantTelegramChatId String?   @map("accountant_telegram_chat_id") @db.VarChar(40)
   reminderEnabled          Boolean   @default(true) @map("reminder_enabled")
   reminderTime             String    @default("09:00") @map("reminder_time") @db.VarChar(5)
+  shortPlanMonths          Int       @default(3) @map("short_plan_months")
   receiptCounter           Int       @default(0) @map("receipt_counter")
   createdAt                DateTime  @default(now()) @map("created_at")
   updatedAt                DateTime  @updatedAt @map("updated_at")
@@ -96,6 +97,8 @@ model Car {
   plateNormalized String    @map("plate_normalized") @db.VarChar(16)
   status          CarStatus @default(STOCK)
   price           BigInt    @default(0)
+  sellerName      String    @default("") @map("seller_name") @db.VarChar(80)
+  sellerPhone     String    @default("") @map("seller_phone") @db.VarChar(13)
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
   deletedAt       DateTime? @map("deleted_at")
@@ -147,6 +150,7 @@ model Sale {
   financed          BigInt     @default(0)
   currency          String     @default("UZS") @db.VarChar(3)
   note              String     @default("") @db.Text
+  isLegacy          Boolean    @default(false) @map("is_legacy")
   promiseDate       DateTime?  @map("promise_date") @db.Date
   promiseNote       String     @default("") @map("promise_note") @db.Text
   status            SaleStatus @default(ACTIVE)
@@ -154,9 +158,10 @@ model Sale {
   createdAt         DateTime   @default(now()) @map("created_at")
   updatedAt         DateTime   @updatedAt @map("updated_at")
 
-  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
-  car        Car        @relation(fields: [carId], references: [id], onDelete: Restrict)
+  dealership Dealership     @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  car        Car            @relation(fields: [carId], references: [id], onDelete: Restrict)
   payments   Payment[]
+  schedules  SaleSchedule[]
 
   @@index([dealershipId])
   @@index([dealershipId, status])
@@ -190,6 +195,20 @@ model Payment {
   @@index([dealershipId, date])
   @@index([receiptNumber])
   @@map("payments")
+}
+
+model SaleSchedule {
+  id      String   @id @default(uuid())
+  saleId  String   @map("sale_id")
+  number  Int      @db.SmallInt
+  dueDate DateTime @map("due_date") @db.Date
+  amount  BigInt
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@unique([saleId, number])
+  @@index([saleId])
+  @@map("sale_schedules")
 }
 
 model DeviceToken {
