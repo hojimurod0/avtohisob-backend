@@ -8,12 +8,20 @@ import {
   Post,
   Put,
   Query,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
   ApiOkResponse,
   ApiOperation,
+  ApiProduces,
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
@@ -23,6 +31,7 @@ import { PromiseDateDto } from './dto/promise-date.dto.js';
 import { CancelSaleDto } from './dto/cancel-sale.dto.js';
 import { GetSalesDto } from './dto/get-sales.dto.js';
 import { PaginatedSalesResponseDto } from './dto/sales-response.dto.js';
+import { UpdatePassportDto } from './dto/update-passport.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
@@ -121,5 +130,74 @@ export class SalesController {
     @Param('id') id: string,
   ) {
     return this.salesService.getReportText(dealershipId, id);
+  }
+
+  @Put(':id/passport')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Mijoz pasporti va JShShIR ma\u2018lumotlarini tahrirlash',
+    description: 'Sotuvdan keyin pasport raqami va PINFL ni yangilash.',
+  })
+  async updatePassport(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdatePassportDto,
+  ) {
+    return this.salesService.updatePassport(dealershipId, id, dto);
+  }
+
+  @Post(':id/passport-photo')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('photo'))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        photo: {
+          type: 'string',
+          format: 'binary',
+          description: 'Pasport rasmi (JPEG, PNG, WebP — maks 8MB)',
+        },
+      },
+      required: ['photo'],
+    },
+  })
+  @ApiOperation({
+    summary: 'Mijoz pasport rasmini yuklash',
+    description:
+      'Faqat JPEG, PNG, WebP formatda va 8 MB gacha. Qayta yuklanganda eski rasm almashtiriladi.',
+  })
+  async uploadPassportPhoto(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
+    @UploadedFile() file?: any,
+  ) {
+    return this.salesService.uploadPassportPhoto(dealershipId, id, file);
+  }
+
+  @Get(':id/passport-photo')
+  @ApiOperation({
+    summary: 'Mijoz pasport rasmini olish (Faqat avtorizatsiya bilan)',
+    description:
+      'Faqat o\u2018z dilerligiga tegishli sotuvning pasport rasmini qaytaradi.',
+  })
+  @ApiProduces('image/jpeg', 'image/png', 'image/webp')
+  async getPassportPhoto(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    return this.salesService.getPassportPhoto(dealershipId, id, res);
+  }
+
+  @Post('migrate-passport')
+  @ApiOperation({
+    summary: 'Eski izohlardagi pasport ma‘lumotlarini ko‘chirish',
+    description:
+      '[[PASPORT AD1234567;50208037340059]] belgilarini ustunlarga ko‘chiradi va izohni tozalaydi.',
+  })
+  async migratePassport(@CurrentDealershipId() dealershipId: string) {
+    return this.salesService.migratePassportNotes(dealershipId);
   }
 }

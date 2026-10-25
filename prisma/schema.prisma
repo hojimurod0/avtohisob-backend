@@ -136,6 +136,8 @@ model Sale {
   carId             String     @map("car_id")
   buyerName         String     @map("buyer_name") @db.VarChar(80)
   buyerPhone        String     @default("") @map("buyer_phone") @db.VarChar(13)
+  passportNumber    String     @default("") @map("passport_number") @db.VarChar(9)
+  passportPinfl     String     @default("") @map("passport_pinfl") @db.VarChar(14)
   passportPhoto     String     @default("") @map("passport_photo")
   type              SaleType
   saleDate          DateTime   @map("sale_date") @db.Date

@@ -1,3 +1,4 @@
+import { UnprocessableEntityException } from '@nestjs/common';
 import { formatDateString } from './tashkent-date.helper.js';
 
 export const UZBEK_MONTH_NAMES: Record<string, string> = {
@@ -236,4 +237,46 @@ export function formatOverdueItem(
   };
 }
 
+/**
+ * Normalizes passport / ID-card number by stripping whitespace and converting to uppercase
+ */
+export function normalizePassportNumber(val?: string | null): string {
+  if (!val) return '';
+  return val.replace(/\s+/g, '').toUpperCase();
+}
 
+/**
+ * Validates passport number (e.g. AD1234567).
+ * Throws 422 if invalid and non-empty. Returns normalized uppercase string.
+ */
+export function validatePassportNumber(val?: string | null): string {
+  if (!val || val.trim() === '') return '';
+  const normalized = normalizePassportNumber(val);
+
+  if (!/^[A-Z]{2}[0-9]{7}$/.test(normalized)) {
+    throw new UnprocessableEntityException({
+      code: 'INVALID_PASSPORT_NUMBER',
+      message: 'Karta raqami: 2 ta harf va 7 ta raqam (masalan: AD1234567)',
+    });
+  }
+
+  return normalized;
+}
+
+/**
+ * Validates passport PINFL / JShShIR (14 digits starting with 1-6).
+ * Throws 422 if invalid and non-empty. Returns trimmed string.
+ */
+export function validatePassportPinfl(val?: string | null): string {
+  if (!val || val.trim() === '') return '';
+  const pinfl = val.replace(/\s+/g, '');
+
+  if (!/^[1-6][0-9]{13}$/.test(pinfl)) {
+    throw new UnprocessableEntityException({
+      code: 'INVALID_PASSPORT_PINFL',
+      message: 'JShShIR 14 ta raqamdan iborat bo‘lishi kerak',
+    });
+  }
+
+  return pinfl;
+}

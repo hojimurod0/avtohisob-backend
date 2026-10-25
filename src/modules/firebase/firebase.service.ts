@@ -30,6 +30,7 @@ export class FirebaseService implements OnModuleInit {
         this.firebaseApp = initializeApp({
           credential: cert(credentials),
         });
+
         this.logger.log('Firebase initialized via SERVICE_ACCOUNT_JSON');
         return;
       }
@@ -38,6 +39,7 @@ export class FirebaseService implements OnModuleInit {
         this.firebaseApp = initializeApp({
           credential: cert(fb.serviceAccountPath),
         });
+
         this.logger.log('Firebase initialized via SERVICE_ACCOUNT_PATH');
         return;
       }
@@ -50,6 +52,7 @@ export class FirebaseService implements OnModuleInit {
             privateKey: fb.privateKey,
           }),
         });
+
         this.logger.log('Firebase initialized via individual credentials');
         return;
       }
@@ -71,6 +74,10 @@ export class FirebaseService implements OnModuleInit {
     title: string,
     body: string,
     data?: Record<string, string>,
+    options?: {
+      androidTag?: string;
+      collapseKey?: string;
+    },
   ): Promise<{
     success: boolean;
     messageId?: string;
@@ -89,6 +96,7 @@ export class FirebaseService implements OnModuleInit {
     try {
       const messaging = getMessaging(this.firebaseApp);
       const stringData: Record<string, string> = {};
+
       if (data) {
         for (const [k, v] of Object.entries(data)) {
           stringData[k] = String(v ?? '');
@@ -101,9 +109,11 @@ export class FirebaseService implements OnModuleInit {
         data: stringData,
         android: {
           priority: 'high',
+          ...(options?.collapseKey ? { collapseKey: options.collapseKey } : {}),
           notification: {
             channelId: 'server_push',
             sound: 'default',
+            ...(options?.androidTag ? { tag: options.androidTag } : {}),
           },
         },
       });
@@ -111,7 +121,7 @@ export class FirebaseService implements OnModuleInit {
       this.logger.log(
         `[FCM Send Success] messageId: ${messageId} to token: ${token.substring(0, 15)}...`,
       );
-      
+
       return { success: true, messageId };
     } catch (error: any) {
       const code = error.code;
@@ -134,19 +144,25 @@ export class FirebaseService implements OnModuleInit {
     title: string,
     body: string,
     data?: Record<string, string>,
+    options?: {
+      androidTag?: string;
+      collapseKey?: string;
+    },
   ): Promise<string[]> {
     if (!tokens || tokens.length === 0) return [];
 
     if (!this.firebaseApp) {
       this.logger.log(
-        `[MOCK FCM MULTICAST] ${tokens.length} ta qurilmaga: "${title}" - "${body}"`,
+        `[MOCK FCM MULTICAST] ${tokens.length} ta qurilmaga: "${title}" - "${body}" (tag: ${options?.androidTag || 'none'}, collapse: ${options?.collapseKey || 'none'})`,
       );
+
       return [];
     }
 
     try {
       const messaging = getMessaging(this.firebaseApp);
       const stringData: Record<string, string> = {};
+
       if (data) {
         for (const [k, v] of Object.entries(data)) {
           stringData[k] = String(v ?? '');
@@ -159,9 +175,11 @@ export class FirebaseService implements OnModuleInit {
         data: stringData,
         android: {
           priority: 'high',
+          ...(options?.collapseKey ? { collapseKey: options.collapseKey } : {}),
           notification: {
             channelId: 'server_push',
             sound: 'default',
+            ...(options?.androidTag ? { tag: options.androidTag } : {}),
           },
         },
       });

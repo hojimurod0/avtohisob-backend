@@ -59,6 +59,10 @@ export class NotificationsService {
     const formatted = items.map((n) => {
       const dataObj = (n.data as any) || {};
       const isRead = Boolean(n.readAt);
+      const isoCreatedAt =
+        n.sentAt instanceof Date
+          ? n.sentAt.toISOString()
+          : new Date(n.sentAt).toISOString();
 
       return {
         id: n.id,
@@ -70,11 +74,78 @@ export class NotificationsService {
         is_read: isRead,
         read_at: n.readAt,
         sale_id: dataObj.sale_id || null,
-        created_at: n.sentAt,
-        sent_at: n.sentAt,
+        created_at: isoCreatedAt,
+        sent_at: isoCreatedAt,
         data: n.data,
       };
     });
+
+    if (query.group === 'payments') {
+      const groupedResult: any[] = [];
+      const paymentGroups = new Map<string, any[]>();
+
+      for (const item of formatted) {
+        if (item.type === 'payment' && item.sale_id) {
+          const sentDate = item.sent_at ? new Date(item.sent_at) : new Date();
+          const dateStr = formatDateString(sentDate);
+          const key = `${item.sale_id}:${dateStr}`;
+          if (!paymentGroups.has(key)) {
+            paymentGroups.set(key, []);
+          }
+          paymentGroups.get(key)!.push(item);
+        }
+      }
+
+      const handledKeys = new Set<string>();
+
+      for (const item of formatted) {
+        if (item.type === 'payment' && item.sale_id) {
+          const sentDate = item.sent_at ? new Date(item.sent_at) : new Date();
+          const dateStr = formatDateString(sentDate);
+          const key = `${item.sale_id}:${dateStr}`;
+
+          if (handledKeys.has(key)) {
+            continue;
+          }
+          handledKeys.add(key);
+
+          const group = paymentGroups.get(key)!;
+          const totalAmount = group.reduce((sum, g) => {
+            const amt = Number(g.data?.amount) || 0;
+            return sum + amt;
+          }, 0);
+
+          const itemsList = group.map((g) => ({
+            id: g.data?.payment_id || g.id,
+            amount: Number(g.data?.amount) || 0,
+            date:
+              g.data?.date ||
+              (g.sent_at ? formatDateString(new Date(g.sent_at)) : ''),
+            created_at: g.created_at,
+            receipt_number: g.data?.receipt_number || '',
+          }));
+
+          groupedResult.push({
+            id: group[0].id,
+            type: 'payment_group',
+            sale_id: item.sale_id,
+            created_at: group[0].created_at,
+            count: group.length,
+            total: totalAmount,
+            items: itemsList,
+          });
+        } else {
+          groupedResult.push(item);
+        }
+      }
+
+      return buildPaginatedResult(
+        groupedResult,
+        groupedResult.length,
+        page,
+        limit,
+      );
+    }
 
     return buildPaginatedResult(formatted, total, page, limit);
   }

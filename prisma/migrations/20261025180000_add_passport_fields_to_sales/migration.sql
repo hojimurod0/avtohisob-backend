@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "sales" ADD COLUMN IF NOT EXISTS "passport_number" VARCHAR(9) NOT NULL DEFAULT '',
+ADD COLUMN IF NOT EXISTS "passport_pinfl" VARCHAR(14) NOT NULL DEFAULT '';
