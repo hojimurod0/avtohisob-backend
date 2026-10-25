@@ -1,10 +1,11 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -18,9 +19,9 @@ export class CreateCarDto {
   @ApiProperty({ example: 2023, description: 'Ishlab chiqarilgan yili' })
   @IsNotEmpty({ message: 'Yili kiritilishi shart' })
   @Type(() => Number)
-  @IsInt({ message: 'Yil butun son boÊ»lishi kerak' })
-  @Min(1950, { message: 'Yil 1950 dan kichik boÊ»lmasligi kerak' })
-  @Max(new Date().getFullYear() + 1, { message: 'Kelgusi yildan katta boÊ»lmasligi kerak' })
+  @IsInt({ message: 'Yil butun son bo‘lishi kerak' })
+  @Min(1950, { message: 'Yil 1950 dan kichik bo‘lmasligi kerak' })
+  @Max(new Date().getFullYear() + 1, { message: 'Kelgusi yildan katta bo‘lmasligi kerak' })
   year!: number;
 
   @ApiProperty({ example: '01 K 505 KK', description: 'Davlat raqami' })
@@ -28,8 +29,19 @@ export class CreateCarDto {
   @IsString()
   plate!: string;
 
-  @ApiProperty({ example: 310000000, description: 'Sotish narxi (soÊ»m)', required: false })
+  @ApiPropertyOptional({ example: 310000000, description: 'Sotish narxi (so‘m)', required: false })
   @IsOptional()
   @Type(() => Number)
   price?: number;
+
+  @ApiPropertyOptional({ example: 'Azizbek', description: 'Kimdan olingan (ism)', required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80, { message: 'Sotuvchi ismi 80 belgidan oshmasligi kerak' })
+  seller_name?: string;
+
+  @ApiPropertyOptional({ example: '+998901234567', description: 'Sotuvchi telefoni', required: false })
+  @IsOptional()
+  @IsString()
+  seller_phone?: string;
 }
