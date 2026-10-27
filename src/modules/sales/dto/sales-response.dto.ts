@@ -93,7 +93,7 @@ export class SaleItemDto {
   @ApiProperty({ example: 105000000 })
   financed!: number;
 
-  @ApiProperty({ example: 'UZS' })
+  @ApiProperty({ example: 'USD' })
   currency!: string;
 
   @ApiPropertyOptional({ example: '' })

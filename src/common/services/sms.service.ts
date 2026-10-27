@@ -48,7 +48,6 @@ export class SmsService {
     message: string,
     retryCount = 0,
   ): Promise<boolean> {
-    const isDev = this.configService.isDev;
     const provider = this.configService.sms.provider;
 
     if (provider === 'devsms') {
@@ -57,8 +56,6 @@ export class SmsService {
         return true;
       } catch (devError: any) {
         this.logger.error(`[DevSMS Router Xatosi] ${phone}:`, devError.message);
-
-        if (isDev) return true;
         throw devError;
       }
     }
@@ -101,14 +98,6 @@ export class SmsService {
           await this.devSmsService.sendSms(phone, message);
           return true;
         } catch {}
-      }
-
-      if (isDev) {
-        this.logger.warn(
-          `[SMS Service] SMS provayder orqali yuborishda xatolik yuz berdi: ${phone}`,
-        );
-
-        return true;
       }
 
       throw new InternalServerErrorException(

@@ -2,12 +2,19 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto.js';
-import { parsePagination, buildPaginatedResult } from '../../common/helpers/pagination.helper.js';
+import {
+  parsePagination,
+  buildPaginatedResult,
+} from '../../common/helpers/pagination.helper.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { AuthService, phoneAttemptsMap } from '../auth/auth.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SalesService } from './sales.service.js';
-import { HttpException, HttpStatus, UnauthorizedException } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  UnauthorizedException,
+} from '@nestjs/common';
 
 describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
   describe('1. Sahifalash (Pagination) limit 500 gacha', () => {
@@ -50,18 +57,24 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
         payment: {
           findFirst: vi.fn(),
           create: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([]),
         },
         dealership: {
           update: vi.fn(),
         },
         deviceToken: {
           findMany: vi.fn().mockResolvedValue([]),
+          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+        notification: {
+          create: vi.fn().mockResolvedValue({}),
         },
         $transaction: vi.fn(),
       };
 
       mockSummaryService = {
         calculateSaleSummary: vi.fn().mockReturnValue({
+          total: 10000000,
           total_price: 10000000,
           paid: 2000000,
           remaining: 8000000,
@@ -71,6 +84,7 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
 
       mockFirebase = {
         sendToDevice: vi.fn().mockResolvedValue({ success: true }),
+        sendMulticast: vi.fn().mockResolvedValue([]),
       };
 
       paymentsService = new PaymentsService(
@@ -171,6 +185,106 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
         },
       });
     });
+
+    it('Nasiyada qisman to‘lov qilinganda (masalan 6000$ dan 3000$) "Qisman to‘lov qabul qilindi" push yuboriladi', async () => {
+      mockPrisma.sale.findFirst.mockResolvedValue({
+        id: 'sale-plan-1',
+        dealershipId: 'diler-1',
+        status: 'ACTIVE',
+        type: 'PLAN',
+        price: BigInt(6000),
+        downPayment: BigInt(0),
+        months: 1,
+        payments: [],
+        car: { make: 'Chevrolet', model: 'Onix' },
+        buyerName: 'Jamshid Karimov',
+      });
+
+      mockPrisma.payment.findFirst.mockResolvedValue(null);
+      mockPrisma.payment.findMany.mockResolvedValue([]);
+
+      mockPrisma.$transaction.mockImplementation(async (callback: any) => {
+        return callback({
+          sale: {
+            update: vi.fn().mockResolvedValue({}),
+          },
+          dealership: {
+            update: vi.fn().mockResolvedValue({ receiptCounter: 3 }),
+          },
+          payment: {
+            create: vi.fn().mockResolvedValue({
+              id: 'payment-partial-uuid',
+              dealershipId: 'diler-1',
+              saleId: 'sale-plan-1',
+              amount: BigInt(3000),
+              method: 'CASH',
+              note: 'Qisman tolov',
+              receiptNumber: 'KVT-0003',
+              idempotencyKey: null,
+              createdAt: new Date(),
+            }),
+          },
+          auditLog: {
+            create: vi.fn().mockResolvedValue({}),
+          },
+        });
+      });
+
+      mockPrisma.deviceToken.findMany.mockResolvedValue([
+        { token: 'device-token-1' },
+      ]);
+
+      mockSummaryService.calculateSaleSummary.mockReturnValue({
+        total: 6000,
+        paid: 3000,
+        remaining: 3000,
+        paid_months: 0,
+        is_closed: false,
+        schedule: [
+          {
+            number: 1,
+            dueDate: '2026-11-17',
+            amount: 6000,
+            covered: 3000,
+            left: 3000,
+            state: 'partial',
+          },
+        ],
+      });
+
+      const res = await paymentsService.createPayment(
+        'diler-1',
+        'sale-plan-1',
+        {
+          amount: 3000,
+          method: 'cash',
+          date: '2026-10-27',
+        },
+      );
+
+      // Background push is non-blocking, wait for microtasks
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(res.payment.id).toBe('payment-partial-uuid');
+      expect(mockFirebase.sendMulticast).toHaveBeenCalledWith(
+        ['device-token-1'],
+        expect.stringContaining('Qisman toʻlov qabul qilindi'),
+        expect.stringContaining('qoldiq: 3 000 $'),
+        expect.objectContaining({
+          type: 'partial_payment',
+          is_partial: 'true',
+          partial_month: '1',
+          partial_left: '3000',
+        }),
+        expect.any(Object),
+      );
+      expect(mockPrisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'partial_payment',
+          title: expect.stringContaining('Qisman toʻlov'),
+        }),
+      });
+    });
   });
 
   describe('3. PIN noto‘g‘ri kiritilganda telefon raqami bo‘yicha bloklash (Brute-Force)', () => {
@@ -246,9 +360,24 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
       const mockPrisma: any = {
         sale: {
           findMany: vi.fn().mockResolvedValue([
-            { id: 'sale-real-1', buyerName: 'Abror Toshmatov', buyerPhone: '+998901234567', carId: 'car-1' },
-            { id: 'sale-test-1', buyerName: 'Wwssss', buyerPhone: '+998991112233', carId: 'car-2' },
-            { id: 'sale-test-2', buyerName: 'Aaaaaa', buyerPhone: '+998994445566', carId: 'car-3' },
+            {
+              id: 'sale-real-1',
+              buyerName: 'Abror Toshmatov',
+              buyerPhone: '+998901234567',
+              carId: 'car-1',
+            },
+            {
+              id: 'sale-test-1',
+              buyerName: 'Wwssss',
+              buyerPhone: '+998991112233',
+              carId: 'car-2',
+            },
+            {
+              id: 'sale-test-2',
+              buyerName: 'Aaaaaa',
+              buyerPhone: '+998994445566',
+              carId: 'car-3',
+            },
           ]),
           delete: vi.fn().mockResolvedValue({}),
         },

@@ -46,7 +46,6 @@ export class PaymentsService {
       });
     }
 
-
     const payments = await this.prisma.payment.findMany({
       where: { saleId, dealershipId },
       orderBy: { createdAt: 'desc' },
@@ -56,6 +55,13 @@ export class PaymentsService {
   }
 
   async previewPayment(dealershipId: string, saleId: string, amount: number) {
+    if (!amount || amount <= 0) {
+      throw new BadRequestException({
+        code: 'INVALID_AMOUNT',
+        message: 'To‘lov summasi 0 dan katta bo‘lishi kerak',
+      });
+    }
+
     const sale = await this.prisma.sale.findFirst({
       where: { id: saleId, dealershipId },
       include: { payments: true },
@@ -67,7 +73,6 @@ export class PaymentsService {
         message: 'Maʼlumot topilmadi',
       });
     }
-
 
     return this.summaryService.previewPaymentAllocation(
       sale,
@@ -83,6 +88,13 @@ export class PaymentsService {
     idempotencyKey?: string,
     callerDeviceToken?: string,
   ) {
+    if (!dto.amount || dto.amount <= 0) {
+      throw new BadRequestException({
+        code: 'INVALID_AMOUNT',
+        message: 'To‘lov summasi 0 dan katta bo‘lishi kerak',
+      });
+    }
+
     const sale = await this.prisma.sale.findFirst({
       where: { id: saleId, dealershipId },
       include: { payments: true, car: true },
@@ -111,6 +123,7 @@ export class PaymentsService {
           sale,
           sale.payments,
         );
+
         return {
           payment: formatPaymentItem(existingPayment),
           summary: currentSummary,
@@ -195,6 +208,16 @@ export class PaymentsService {
 
     // 5. Send push notification asynchronously
     const excludeToken = callerDeviceToken || (dto as any).device_token;
+
+    // 5. Recalculate summary with new payment
+    const allPayments = [...sale.payments, result.payment];
+
+    const updatedSummary = this.summaryService.calculateSaleSummary(
+      sale,
+      allPayments,
+    );
+
+    // 6. Send push notification in background
     this.sendPaymentReceivedPush(
       dealershipId,
       sale,
@@ -202,14 +225,8 @@ export class PaymentsService {
       dto.method,
       result.payment,
       excludeToken,
+      updatedSummary,
     ).catch(() => null);
-
-    // 6. Recalculate summary with new payment
-    const allPayments = [...sale.payments, result.payment];
-    const updatedSummary = this.summaryService.calculateSaleSummary(
-      sale,
-      allPayments,
-    );
 
     return {
       payment: formatPaymentItem(result.payment),
@@ -224,6 +241,7 @@ export class PaymentsService {
     method?: string,
     payment?: any,
     excludeDeviceToken?: string,
+    updatedSummary?: any,
   ) {
     const devices = await this.prisma.deviceToken.findMany({
       where: {
@@ -252,27 +270,53 @@ export class PaymentsService {
       0,
     );
 
+    const isPlan = String(sale.type).toLowerCase() === 'plan';
+    const partialItem =
+      isPlan && updatedSummary?.schedule
+        ? updatedSummary.schedule.find(
+            (item: any) => item.covered > 0 && item.left > 0,
+          )
+        : null;
+
     const methodLabel =
-      method === 'card' ? 'Karta' : method === 'transfer' ? 'O‘tkazma' : 'Naqd';
-    let title = 'To‘lov qabul qilindi';
+      method === 'card' ? 'Karta' : method === 'transfer' ? 'Oʻtkazma' : 'Naqd';
+
+    let title = 'Toʻlov qabul qilindi';
     let body = `${sale.buyerName} — ${formatMoney(amount)} (${methodLabel})`;
 
-    if (paymentCount >= 2) {
-      title = `${sale.buyerName}: ${paymentCount} ta to‘lov`;
-      body = `Bugun jami ${formatMoney(totalTodayAmount)} to‘landi`;
+    if (partialItem) {
+      title = 'Qisman toʻlov qabul qilindi';
+      body = `${sale.buyerName} — ${formatMoney(amount)} (${methodLabel}). ${partialItem.number}-oy uchun qoldiq: ${formatMoney(partialItem.left)}`;
+    } else if (updatedSummary?.is_closed) {
+      title = 'Shartnoma toʻliq yopildi';
+      body = `${sale.buyerName} — ${formatMoney(amount)} (${methodLabel}). Shartnoma toʻliq toʻlandi!`;
+    } else if (paymentCount >= 2) {
+      title = `${sale.buyerName}: ${paymentCount} ta toʻlov`;
+      body = `Bugun jami ${formatMoney(totalTodayAmount)} toʻlandi`;
     }
 
     const notificationId = crypto.randomUUID();
+    const notificationType = partialItem ? 'partial_payment' : 'payment';
+
     const pushData: Record<string, string> = {
-      type: 'payment',
+      type: notificationType,
       sale_id: String(sale.id),
       notification_id: notificationId,
       screen: 'contract',
+      is_partial: partialItem ? 'true' : 'false',
     };
+
+    if (partialItem) {
+      pushData.partial_month = String(partialItem.number);
+      pushData.partial_left = String(partialItem.left);
+    }
 
     if (payment) {
       pushData.payment_id = String(payment.id);
-      pushData.amount = String(payment.contractAmount ?? payment.amount ?? amount);
+      pushData.amount = String(
+        payment.contractAmount ?? payment.amount ?? amount,
+      );
+
       pushData.receipt_number = String(payment.receiptNumber || '');
       pushData.date = payment.date ? formatDateString(payment.date) : todayStr;
     }
@@ -301,7 +345,7 @@ export class PaymentsService {
       data: {
         id: notificationId,
         dealershipId,
-        type: 'payment',
+        type: notificationType,
         title,
         body,
         data: pushData,
