@@ -32,13 +32,43 @@ async function bootstrap() {
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   app.enableShutdownHooks();
 
+  // Proxy trust for HTTPS behind reverse proxy (Nginx / Cloudflare)
+  app.set('trust proxy', 1);
+
   // CORS
-  const allowedOrigins = configService.server.allowedOrigins;
+  const configuredOrigins = configService.server.allowedOrigins;
+  const defaultAllowedOrigins = [
+    'https://avto-diler-frontend.vercel.app',
+    'https://api.avtodiller.uz',
+    'http://localhost:3000',
+    'http://localhost:5173',
+  ];
 
   app.enableCors({
-    origin: allowedOrigins,
+    origin: (origin, callback) => {
+      if (!origin || configuredOrigins === '*') {
+        return callback(null, true);
+      }
+
+      if (
+        Array.isArray(configuredOrigins) &&
+        configuredOrigins.includes(origin)
+      ) {
+        return callback(null, true);
+      }
+
+      if (
+        defaultAllowedOrigins.includes(origin) ||
+        origin.endsWith('.vercel.app')
+      ) {
+        return callback(null, true);
+      }
+
+      return callback(null, false);
+    },
+
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    credentials: allowedOrigins !== '*',
+    credentials: true,
     allowedHeaders: [
       'Content-Type',
       'Authorization',
@@ -46,6 +76,10 @@ async function bootstrap() {
       'Accept-Language',
       'accept-language',
       'X-Requested-With',
+      'Idempotency-Key',
+      'idempotency-key',
+      'X-Device-Token',
+      'x-device-token',
     ],
   });
 
@@ -107,7 +141,8 @@ async function bootstrap() {
         scheme: 'bearer',
         bearerFormat: 'JWT',
         name: 'Authorization',
-        description: 'JWT access tokenni kiriting (Bearer prefiksi avtomatik qo\'shiladi)',
+        description:
+          "JWT access tokenni kiriting (Bearer prefiksi avtomatik qo'shiladi)",
         in: 'header',
       },
       'JWT-auth',
@@ -130,13 +165,15 @@ async function bootstrap() {
           'Basic realm="Avto Diller API Documentation"',
         );
 
-        return res.status(401).send('Swagger kirish uchun autentifikatsiya talab qilinadi');
+        return res
+          .status(401)
+          .send('Swagger kirish uchun autentifikatsiya talab qilinadi');
       }
 
       const credentials = Buffer.from(authHeader.split(' ')[1] || '', 'base64')
         .toString('utf-8')
         .split(':');
-        
+
       const user = credentials[0];
       const pass = credentials[1];
 
@@ -151,7 +188,7 @@ async function bootstrap() {
 
       return res.status(401).send('Login yoki parol noto‘g‘ri');
     }
-    
+
     return next();
   });
 

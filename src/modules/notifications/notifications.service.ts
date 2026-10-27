@@ -189,6 +189,7 @@ export class NotificationsService {
     });
 
     return {
+      updated: result.count,
       marked_count: result.count,
     };
   }
@@ -344,21 +345,78 @@ export class NotificationsService {
       return { sale, summary };
     });
 
-    // 2. Kechikkan to'lovlar (overdue)
+    const overdueList = activeSalesWithSummary.filter(
+      (s) => s.summary.overdue_amount > 0,
+    );
+    const dueTodayList = activeSalesWithSummary.filter((s) =>
+      s.summary.schedule.some(
+        (item) => isDateDueToday(item.due_date, today) && item.left > 0,
+      ),
+    );
+
+    // 2. Bitta kunlik umumiy push xabarnoma (har bir qarzdor uchun 100 ta push spam bormasligi uchun)
+    const summaryDedupeKey = `daily:push_summary:${dealershipId}:${today}`;
+    const existingPushSummary = await this.prisma.notification.findUnique({
+      where: { dedupeKey: summaryDedupeKey },
+    });
+
+    if (
+      !existingPushSummary &&
+      (overdueList.length > 0 || dueTodayList.length > 0)
+    ) {
+      const totalOverdue = overdueList.reduce(
+        (sum, s) => sum + s.summary.overdue_amount,
+        0,
+      );
+
+      let title = 'Kunlik eslatma';
+      const parts: string[] = [];
+
+      if (overdueList.length > 0) {
+        if (overdueList.length === 1) {
+          title = 'Kechikkan to‘lov';
+          parts.push(
+            `${overdueList[0].sale.buyerName} — ${formatMoney(totalOverdue)}, ${overdueList[0].summary.overdue_days} kun`,
+          );
+        } else {
+          title = `Kechikkan to‘lovlar: ${overdueList.length} ta mijoz`;
+          parts.push(`Jami qarzdorlik: ${formatMoney(totalOverdue)}`);
+        }
+      }
+
+      if (dueTodayList.length > 0) {
+        parts.push(`Bugun ${dueTodayList.length} ta mijoz to‘lov kuni`);
+      }
+
+      const body = parts.join('. ');
+      const pushData = {
+        type: 'daily_summary',
+        screen: 'notifications',
+        overdue_count: String(overdueList.length),
+        due_today_count: String(dueTodayList.length),
+      };
+
+      await this.sendAndSaveNotification(
+        dealershipId,
+        'general',
+        title,
+        body,
+        pushData,
+        summaryDedupeKey,
+      );
+    }
+
+    // 3. Ichki bildirishnomalar ro'yxatiga (qo'ng'iroqcha tarixi) individual saqlash
     await this.processDailyOverdueReminders(
       dealershipId,
       today,
       activeSalesWithSummary,
     );
-
-    // 3. Bugun to'lash kuni bo'lgan to'lovlar (due_today)
     await this.processDailyDueReminders(
       dealershipId,
       today,
       activeSalesWithSummary,
     );
-
-    // 4. Va'da qilingan to'lovlar (promise_today)
     await this.processPromiseReminders(
       dealershipId,
       today,

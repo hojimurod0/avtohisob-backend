@@ -407,6 +407,7 @@ export class SalesService {
       passport_number: sale.passportNumber || '',
       passport_pinfl: sale.passportPinfl || '',
       passport_photo: sale.passportPhoto || '',
+      passport_photo_back: sale.passportPhotoBack || '',
       type: String(sale.type).toLowerCase(),
       sale_date: formatDateString(sale.saleDate),
       price: Number(sale.price),
@@ -500,6 +501,7 @@ export class SalesService {
           status: 'CANCELLED',
           cancelledAt: new Date(),
           passportPhoto: '',
+          passportPhotoBack: '',
         },
       });
 
@@ -595,13 +597,26 @@ export class SalesService {
     return dir;
   }
 
-  private deletePassportPhotoFile(dealershipId: string, saleId: string): void {
+  private deletePassportPhotoFile(
+    dealershipId: string,
+    saleId: string,
+    side: 'front' | 'back' | 'both' = 'both',
+  ): void {
     try {
       const dir = this.getPassportStorageDir(dealershipId);
       if (fs.existsSync(dir)) {
         const files = fs.readdirSync(dir);
         for (const file of files) {
-          if (file.startsWith(`${saleId}.`)) {
+          if (
+            (side === 'front' || side === 'both') &&
+            file.startsWith(`${saleId}.`)
+          ) {
+            fs.unlinkSync(join(dir, file));
+          }
+          if (
+            (side === 'back' || side === 'both') &&
+            file.startsWith(`${saleId}_back.`)
+          ) {
             fs.unlinkSync(join(dir, file));
           }
         }
@@ -708,7 +723,7 @@ export class SalesService {
     if (file.mimetype === 'image/png') ext = 'png';
     else if (file.mimetype === 'image/webp') ext = 'webp';
 
-    this.deletePassportPhotoFile(dealershipId, id);
+    this.deletePassportPhotoFile(dealershipId, id, 'front');
 
     const dir = this.getPassportStorageDir(dealershipId);
     const filename = `${id}.${ext}`;
@@ -815,6 +830,156 @@ export class SalesService {
     return {
       found: sales.length,
       migrated: updatedCount,
+    };
+  }
+
+  async uploadPassportPhotoBack(
+    dealershipId: string,
+    id: string,
+    file?: { buffer: Buffer; mimetype: string; size: number },
+  ) {
+    if (!file) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_PASSPORT_PHOTO',
+        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
+      });
+    }
+
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+    const maxSizeBytes = 8 * 1024 * 1024;
+
+    if (!allowedMimes.includes(file.mimetype) || file.size > maxSizeBytes) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_PASSPORT_PHOTO',
+        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
+      });
+    }
+
+    const sale = await this.prisma.sale.findFirst({
+      where: { id, dealershipId },
+    });
+
+    if (!sale) {
+      throw new NotFoundException({
+        code: 'SALE_NOT_FOUND',
+        message: 'Ma‘lumot topilmadi',
+      });
+    }
+
+    if (String(sale.status).toUpperCase() === 'CANCELLED') {
+      throw new ConflictException({
+        code: 'SALE_ALREADY_CANCELLED',
+        message: "Bekor qilingan sotuvga rasm yuklab bo'lmaydi",
+      });
+    }
+
+    let ext = 'jpg';
+    if (file.mimetype === 'image/png') ext = 'png';
+    else if (file.mimetype === 'image/webp') ext = 'webp';
+
+    this.deletePassportPhotoFile(dealershipId, id, 'back');
+
+    const dir = this.getPassportStorageDir(dealershipId);
+    const filename = `${id}_back.${ext}`;
+    const filePath = join(dir, filename);
+    fs.writeFileSync(filePath, file.buffer);
+
+    const relativeUrl = `/sales/${id}/passport-photo-back`;
+
+    await this.prisma.sale.update({
+      where: { id },
+      data: { passportPhotoBack: relativeUrl },
+    });
+
+    return {
+      passport_photo_back: relativeUrl,
+    };
+  }
+
+  async getPassportPhotoBack(dealershipId: string, id: string, res: Response) {
+    const sale = await this.prisma.sale.findFirst({
+      where: { id, dealershipId },
+    });
+
+    if (!sale) {
+      throw new NotFoundException({
+        code: 'SALE_NOT_FOUND',
+        message: 'Ma‘lumot topilmadi',
+      });
+    }
+
+    if (!sale.passportPhotoBack) {
+      throw new NotFoundException({
+        code: 'PASSPORT_PHOTO_NOT_FOUND',
+        message: 'Pasport rasmi topilmadi',
+      });
+    }
+
+    const dir = this.getPassportStorageDir(dealershipId);
+    let foundFile: string | null = null;
+    if (fs.existsSync(dir)) {
+      const files = fs.readdirSync(dir);
+      for (const f of files) {
+        if (f.startsWith(`${id}_back.`)) {
+          foundFile = join(dir, f);
+          break;
+        }
+      }
+    }
+
+    if (!foundFile || !fs.existsSync(foundFile)) {
+      throw new NotFoundException({
+        code: 'PASSPORT_PHOTO_NOT_FOUND',
+        message: 'Pasport rasmi topilmadi',
+      });
+    }
+
+    const ext = extname(foundFile).toLowerCase();
+    let mime = 'image/jpeg';
+    if (ext === '.png') mime = 'image/png';
+    else if (ext === '.webp') mime = 'image/webp';
+
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    return res.sendFile(foundFile);
+  }
+
+  async cleanupTestData(dealershipId: string) {
+    const dummyNames = ['Wwssss', 'Aaaaaa', 'Hyyy', 'test', 'asdf', 'qwerty'];
+
+    const sales = await this.prisma.sale.findMany({
+      where: { dealershipId },
+      include: { car: true },
+    });
+
+    const testSales = sales.filter((s: any) => {
+      const name = (s.buyerName || '').trim().toLowerCase();
+      const phone = (s.buyerPhone || '').trim();
+      if (dummyNames.some((d) => name.includes(d.toLowerCase()))) return true;
+      if (/(.)\1{3,}/.test(name)) return true;
+      if (phone === '+998999999999' || phone === '+998000000000') return true;
+      return false;
+    });
+
+    let cleanedCount = 0;
+    for (const sale of testSales) {
+      await this.prisma.payment.deleteMany({ where: { saleId: sale.id } });
+      this.deletePassportPhotoFile(dealershipId, sale.id, 'both');
+      await this.prisma.sale.delete({ where: { id: sale.id } });
+      if (sale.carId) {
+        await this.prisma.car
+          .update({
+            where: { id: sale.carId },
+            data: { status: 'STOCK' },
+          })
+          .catch(() => null);
+      }
+      cleanedCount++;
+    }
+
+    return {
+      found: testSales.length,
+      cleaned: cleanedCount,
     };
   }
 }

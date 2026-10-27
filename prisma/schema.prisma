@@ -139,6 +139,7 @@ model Sale {
   passportNumber    String     @default("") @map("passport_number") @db.VarChar(9)
   passportPinfl     String     @default("") @map("passport_pinfl") @db.VarChar(14)
   passportPhoto     String     @default("") @map("passport_photo")
+  passportPhotoBack String     @default("") @map("passport_photo_back")
   type              SaleType
   saleDate          DateTime   @map("sale_date") @db.Date
   price             BigInt

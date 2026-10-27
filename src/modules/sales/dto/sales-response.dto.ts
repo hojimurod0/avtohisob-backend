@@ -60,6 +60,9 @@ export class SaleItemDto {
   @ApiProperty({ example: '/sales/uuid/passport-photo' })
   passport_photo!: string;
 
+  @ApiProperty({ example: '/sales/uuid/passport-photo-back' })
+  passport_photo_back!: string;
+
   @ApiProperty({ example: 'plan', enum: ['cash', 'plan'] })
   type!: string;
 

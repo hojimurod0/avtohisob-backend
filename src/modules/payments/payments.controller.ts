@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Headers,
   Param,
   Post,
   Query,
@@ -11,9 +12,9 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
-  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { PaymentsService } from './payments.service.js';
@@ -60,15 +61,30 @@ export class PaymentsController {
   @Post('sales/:id/payments')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Toʻlov qabul qilish' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'Takroriy to‘lovning oldini olish uchun noyob kalit',
+  })
+  @ApiHeader({
+    name: 'X-Device-Token',
+    required: false,
+    description:
+      'To‘lov qilgan xodimning o‘ziga push bormasligi uchun qurilma tokeni',
+  })
   async createPayment(
     @CurrentDealershipId() dealershipId: string,
     @Param('id') saleId: string,
     @Body() dto: CreatePaymentDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+    @Headers('x-device-token') callerDeviceToken?: string,
   ) {
     return this.paymentsService.createPayment(
       dealershipId,
       saleId,
       dto,
+      idempotencyKey,
+      callerDeviceToken,
     );
   }
 
@@ -81,17 +97,14 @@ export class PaymentsController {
     @Param('id') paymentId: string,
     @Body() dto: VoidPaymentDto,
   ) {
-    return this.paymentsService.voidPayment(
-      dealershipId,
-      paymentId,
-      dto,
-    );
+    return this.paymentsService.voidPayment(dealershipId, paymentId, dto);
   }
 
   @Get('payments')
   @ApiOperation({
     summary: 'Davr boʻyicha toʻlovlar roʻyxati (kassa uchun, sahifalangan)',
-    description: 'Toʻlovlar roʻyxatini sana oraligʻi va page/limit boʻyicha sahifalab olish.',
+    description:
+      'Toʻlovlar roʻyxatini sana oraligʻi va page/limit boʻyicha sahifalab olish.',
   })
   @ApiOkResponse({
     type: PaginatedPaymentsResponseDto,

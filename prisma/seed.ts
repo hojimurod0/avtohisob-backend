@@ -14,7 +14,8 @@ const DEMO_DEALERSHIP_ID = '11111111-1111-4111-8111-111111111111';
 
 function calculatePlan(price: number, down: number, months: number) {
   const financed = price - down;
-  const monthly = Math.floor(financed / months);
+  let monthly = Math.floor(financed / months / 1000) * 1000;
+  if (monthly === 0) monthly = Math.floor(financed / months);
   const lastMonthly = financed - monthly * (months - 1);
   return { financed, monthly, lastMonthly };
 }

@@ -39,4 +39,13 @@ export class CreatePaymentDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  @ApiProperty({
+    example: '',
+    description: 'Qurilma tokeni (o‘ziga push bormasligi uchun)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  device_token?: string;
 }

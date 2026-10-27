@@ -46,6 +46,7 @@ export class PaymentsService {
       });
     }
 
+
     const payments = await this.prisma.payment.findMany({
       where: { saleId, dealershipId },
       orderBy: { createdAt: 'desc' },
@@ -67,6 +68,7 @@ export class PaymentsService {
       });
     }
 
+
     return this.summaryService.previewPaymentAllocation(
       sale,
       sale.payments,
@@ -78,6 +80,8 @@ export class PaymentsService {
     dealershipId: string,
     saleId: string,
     dto: CreatePaymentDto,
+    idempotencyKey?: string,
+    callerDeviceToken?: string,
   ) {
     const sale = await this.prisma.sale.findFirst({
       where: { id: saleId, dealershipId },
@@ -89,6 +93,29 @@ export class PaymentsService {
         code: 'SALE_NOT_FOUND',
         message: 'Maʼlumot topilmadi',
       });
+    }
+
+    const trimmedKey = idempotencyKey?.trim() || null;
+    if (trimmedKey) {
+      const since24HoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const existingPayment = await this.prisma.payment.findFirst({
+        where: {
+          dealershipId,
+          idempotencyKey: trimmedKey,
+          createdAt: { gte: since24HoursAgo },
+        },
+      });
+
+      if (existingPayment) {
+        const currentSummary = this.summaryService.calculateSaleSummary(
+          sale,
+          sale.payments,
+        );
+        return {
+          payment: formatPaymentItem(existingPayment),
+          summary: currentSummary,
+        };
+      }
     }
 
     if (String(sale.status).toUpperCase() !== 'ACTIVE') {
@@ -133,6 +160,7 @@ export class PaymentsService {
           method: methodUpper,
           note: dto.note || '',
           receiptNumber,
+          idempotencyKey: trimmedKey,
         },
       });
 
@@ -166,12 +194,14 @@ export class PaymentsService {
     });
 
     // 5. Send push notification asynchronously
+    const excludeToken = callerDeviceToken || (dto as any).device_token;
     this.sendPaymentReceivedPush(
       dealershipId,
       sale,
       dto.amount,
       dto.method,
       result.payment,
+      excludeToken,
     ).catch(() => null);
 
     // 6. Recalculate summary with new payment
@@ -193,10 +223,12 @@ export class PaymentsService {
     amount: number,
     method?: string,
     payment?: any,
+    excludeDeviceToken?: string,
   ) {
     const devices = await this.prisma.deviceToken.findMany({
       where: {
         dealershipId,
+        ...(excludeDeviceToken ? { token: { not: excludeDeviceToken } } : {}),
       },
     });
 
