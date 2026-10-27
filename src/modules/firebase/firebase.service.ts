@@ -77,6 +77,7 @@ export class FirebaseService implements OnModuleInit {
     options?: {
       androidTag?: string;
       collapseKey?: string;
+      channelId?: string;
     },
   ): Promise<{
     success: boolean;
@@ -111,7 +112,7 @@ export class FirebaseService implements OnModuleInit {
           priority: 'high',
           ...(options?.collapseKey ? { collapseKey: options.collapseKey } : {}),
           notification: {
-            channelId: 'server_push',
+            channelId: options?.channelId || 'reminders',
             sound: 'default',
             ...(options?.androidTag ? { tag: options.androidTag } : {}),
           },
@@ -147,6 +148,7 @@ export class FirebaseService implements OnModuleInit {
     options?: {
       androidTag?: string;
       collapseKey?: string;
+      channelId?: string;
     },
   ): Promise<string[]> {
     if (!tokens || tokens.length === 0) return [];
@@ -177,7 +179,7 @@ export class FirebaseService implements OnModuleInit {
           priority: 'high',
           ...(options?.collapseKey ? { collapseKey: options.collapseKey } : {}),
           notification: {
-            channelId: 'server_push',
+            channelId: options?.channelId || 'reminders',
             sound: 'default',
             ...(options?.androidTag ? { tag: options.androidTag } : {}),
           },

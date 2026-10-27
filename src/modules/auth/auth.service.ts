@@ -17,6 +17,13 @@ import { LoginDto } from './dto/login.dto.js';
 import { RefreshDto } from './dto/refresh.dto.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 
+interface PhoneAttemptState {
+  attempts: number;
+  lockedUntil?: number;
+}
+
+export const phoneAttemptsMap = new Map<string, PhoneAttemptState>();
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -96,26 +103,63 @@ export class AuthService {
    */
   async login(dto: LoginDto) {
     const phone = normalizePhone(dto.phone);
+    const now = Date.now();
+
+    const memAttempt = phoneAttemptsMap.get(phone);
+    if (memAttempt?.lockedUntil && now < memAttempt.lockedUntil) {
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil((memAttempt.lockedUntil - now) / 60000),
+      );
+
+      throw new HttpException(
+        {
+          code: 'TOO_MANY_ATTEMPTS',
+          message: `Juda koʻp xato urinishlar. Telefon raqami ${remainingMinutes} daqiqaga bloklandi`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const dealership = await this.prisma.dealership.findUnique({
       where: { phone },
     });
 
     // Check brute force lockout
     if (dealership?.lockedUntil && new Date() < dealership.lockedUntil) {
-      const remainingMinutes = Math.ceil(
-        (dealership.lockedUntil.getTime() - Date.now()) / (60 * 1000),
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil((dealership.lockedUntil.getTime() - now) / 60000),
       );
 
       throw new HttpException(
         {
           code: 'TOO_MANY_ATTEMPTS',
-          message: `Juda koʻp xato urinishlar. Iltimos, ${remainingMinutes} daqiqadan soʻng qayta urining`,
+          message: `Juda koʻp xato urinishlar. Telefon raqami ${remainingMinutes} daqiqaga bloklandi`,
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
     if (!dealership || !dealership.isActive) {
+      const cur = phoneAttemptsMap.get(phone) || { attempts: 0 };
+      cur.attempts += 1;
+      if (cur.attempts >= 5) {
+        cur.lockedUntil = now + 15 * 60 * 1000;
+        phoneAttemptsMap.set(phone, cur);
+
+        throw new HttpException(
+          {
+            code: 'TOO_MANY_ATTEMPTS',
+            message:
+              'Juda koʻp xato urinishlar. Telefon raqami 15 daqiqaga bloklandi',
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      phoneAttemptsMap.set(phone, cur);
+
       throw new UnauthorizedException({
         code: 'INVALID_CREDENTIALS',
         message: 'Telefon yoki parol notoʻgʻri',
@@ -154,6 +198,7 @@ export class AuthService {
       });
     }
 
+    phoneAttemptsMap.delete(phone);
     // Reset failed attempts on success
     if (dealership.failedAttempts > 0 || dealership.lockedUntil) {
       await this.prisma.dealership.update({

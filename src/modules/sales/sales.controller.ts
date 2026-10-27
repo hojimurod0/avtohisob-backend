@@ -191,6 +191,52 @@ export class SalesController {
     return this.salesService.getPassportPhoto(dealershipId, id, res);
   }
 
+  @Post(':id/passport-photo-back')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('photo'))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        photo: {
+          type: 'string',
+          format: 'binary',
+          description: 'Pasport orqa tomon rasmi (JPEG, PNG, WebP — maks 8MB)',
+        },
+      },
+      required: ['photo'],
+    },
+  })
+  @ApiOperation({
+    summary: 'Mijoz pasportining orqa tomon rasmini yuklash',
+    description:
+      'Faqat JPEG, PNG, WebP formatda va 8 MB gacha. Qayta yuklanganda eski rasm almashtiriladi.',
+  })
+  async uploadPassportPhotoBack(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
+    @UploadedFile() file?: any,
+  ) {
+    return this.salesService.uploadPassportPhotoBack(dealershipId, id, file);
+  }
+
+  @Get(':id/passport-photo-back')
+  @ApiOperation({
+    summary:
+      'Mijoz pasportining orqa tomon rasmini olish (Faqat avtorizatsiya bilan)',
+    description:
+      'Faqat o‘z dilerligiga tegishli sotuvning pasport orqa tomon rasmini qaytaradi.',
+  })
+  @ApiProduces('image/jpeg', 'image/png', 'image/webp')
+  async getPassportPhotoBack(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    return this.salesService.getPassportPhotoBack(dealershipId, id, res);
+  }
+
   @Post('migrate-passport')
   @ApiOperation({
     summary: 'Eski izohlardagi pasport ma‘lumotlarini ko‘chirish',
@@ -199,5 +245,15 @@ export class SalesController {
   })
   async migratePassport(@CurrentDealershipId() dealershipId: string) {
     return this.salesService.migratePassportNotes(dealershipId);
+  }
+
+  @Post('cleanup-test-data')
+  @ApiOperation({
+    summary: 'Sinov va dummy maʼlumotlarni tozalash (QA/test tozalash)',
+    description:
+      'Wwssss, Aaaaaa, Hyyy kabi test mijozlar yozuvlarini va ularga bogʻliq toʻlovlarni tozalaydi.',
+  })
+  async cleanupTestData(@CurrentDealershipId() dealershipId: string) {
+    return this.salesService.cleanupTestData(dealershipId);
   }
 }

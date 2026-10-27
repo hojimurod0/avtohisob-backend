@@ -18,7 +18,7 @@ export function parsePagination(query?: {
   limit?: number | string;
 }): ParsedPagination {
   const page = Math.max(1, Number(query?.page) || 1);
-  const limit = Math.max(1, Math.min(100, Number(query?.limit) || 50));
+  const limit = Math.max(1, Math.min(500, Number(query?.limit) || 50));
   const skip = (page - 1) * limit;
 
   return { page, limit, skip };
@@ -34,7 +34,7 @@ export function buildPaginatedResult<T>(
   page: number,
   limit: number,
 ): PaginatedResponse<T> {
-  const total_pages = Math.ceil(total / limit) || 1;
+  const total_pages = total === 0 ? 0 : (Math.ceil(total / limit) || 1);
 
   const meta: PaginationMeta = {
     page,

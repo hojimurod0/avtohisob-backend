@@ -16,15 +16,14 @@ export class PaginationQueryDto {
 
   @ApiPropertyOptional({
     example: 50,
-    description:
-      'Bir sahifadagi elementlar soni (1 dan 100 gacha, odatiy: 50, ilova: 100)',
+    description: 'Bir sahifadagi elementlar soni (1 dan 500 gacha, odatiy: 50)',
     default: 50,
   })
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'limit butun son boʻlishi kerak' })
   @Min(1, { message: 'limit kamida 1 boʻlishi kerak' })
-  @Max(100, { message: 'limit koʻpi bilan 100 boʻlishi kerak' })
+  @Max(500, { message: 'limit koʻpi bilan 500 boʻlishi kerak' })
   limit?: number = 50;
 }
 
