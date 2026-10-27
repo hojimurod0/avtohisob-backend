@@ -4,22 +4,33 @@ import { join } from 'path';
 import {
   validatePassportNumber,
   validatePassportPinfl,
-  normalizePassportNumber,
 } from '../../common/helpers/format.helper.js';
 import { SalesService } from './sales.service.js';
-import { UnprocessableEntityException, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  UnprocessableEntityException,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 
 describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', () => {
   describe('1. Pasport seriya va raqami validatsiyasi', () => {
     it('Noto‘g‘ri karta raqamlari (AD12, 1D1234567, ADX234567) 422 beradi', () => {
-      expect(() => validatePassportNumber('AD12')).toThrow(UnprocessableEntityException);
-      expect(() => validatePassportNumber('1D1234567')).toThrow(UnprocessableEntityException);
-      expect(() => validatePassportNumber('ADX234567')).toThrow(UnprocessableEntityException);
+      expect(() => validatePassportNumber('AD12')).toThrow(
+        UnprocessableEntityException,
+      );
+      expect(() => validatePassportNumber('1D1234567')).toThrow(
+        UnprocessableEntityException,
+      );
+      expect(() => validatePassportNumber('ADX234567')).toThrow(
+        UnprocessableEntityException,
+      );
 
       try {
         validatePassportNumber('AD12');
       } catch (err: any) {
-        expect(err.response.message).toBe('Karta raqami: 2 ta harf va 7 ta raqam (masalan: AD1234567)');
+        expect(err.response.message).toBe(
+          'Karta raqami: 2 ta harf va 7 ta raqam (masalan: AD1234567)',
+        );
       }
     });
 
@@ -42,14 +53,22 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
 
   describe('2. JShShIR (PINFL) validatsiyasi', () => {
     it('13 ta raqam, harf aralash yoki 7 bilan boshlansa 422 beradi', () => {
-      expect(() => validatePassportPinfl('1234567890123')).toThrow(UnprocessableEntityException);
-      expect(() => validatePassportPinfl('5020803734005A')).toThrow(UnprocessableEntityException);
-      expect(() => validatePassportPinfl('70208037340059')).toThrow(UnprocessableEntityException);
+      expect(() => validatePassportPinfl('1234567890123')).toThrow(
+        UnprocessableEntityException,
+      );
+      expect(() => validatePassportPinfl('5020803734005A')).toThrow(
+        UnprocessableEntityException,
+      );
+      expect(() => validatePassportPinfl('70208037340059')).toThrow(
+        UnprocessableEntityException,
+      );
 
       try {
         validatePassportPinfl('70208037340059');
       } catch (err: any) {
-        expect(err.response.message).toBe('JShShIR 14 ta raqamdan iborat bo‘lishi kerak');
+        expect(err.response.message).toBe(
+          'JShShIR 14 ta raqamdan iborat bo‘lishi kerak',
+        );
       }
     });
 
@@ -179,7 +198,11 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         size: 1024,
       };
 
-      const result = await service.uploadPassportPhoto('dealership-1', 'sale-1', file);
+      const result = await service.uploadPassportPhoto(
+        'dealership-1',
+        'sale-1',
+        file,
+      );
 
       expect(result).toEqual({
         passport_photo: '/sales/sale-1/passport-photo',
@@ -245,7 +268,11 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         };
 
         await expect(
-          service.uploadPassportPhotoBack('dealership-1', 'sale-not-found', file),
+          service.uploadPassportPhotoBack(
+            'dealership-1',
+            'sale-not-found',
+            file,
+          ),
         ).rejects.toThrow(NotFoundException);
       });
 
@@ -263,7 +290,11 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         };
 
         await expect(
-          service.uploadPassportPhotoBack('dealership-1', 'sale-cancelled', file),
+          service.uploadPassportPhotoBack(
+            'dealership-1',
+            'sale-cancelled',
+            file,
+          ),
         ).rejects.toThrow(ConflictException);
       });
 
@@ -296,7 +327,9 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         expect(result).toEqual({
           passport_photo_back: '/sales/sale-1/passport-photo-back',
         });
-        expect(savedData.passportPhotoBack).toBe('/sales/sale-1/passport-photo-back');
+        expect(savedData.passportPhotoBack).toBe(
+          '/sales/sale-1/passport-photo-back',
+        );
         expect(savedData.passportPhoto).toBeUndefined();
 
         const backFilePath = join(testDir, 'dealership-1', 'sale-1_back.jpg');
@@ -348,7 +381,7 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
 
       const mockPrisma = {
         sale: {
-          findMany: vi.fn(async ({ where }) => {
+          findMany: vi.fn(async () => {
             return salesDb.filter((s) => s.note.includes('[[PASPORT'));
           }),
           update: vi.fn(async ({ where, data }) => {
