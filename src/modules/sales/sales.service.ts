@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SaleSummaryService } from '../../common/services/sale-summary.service.js';
 import { FirebaseService } from '../firebase/firebase.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
+import { CreateLegacySaleDto } from './dto/create-legacy-sale.dto.js';
 import { PromiseDateDto } from './dto/promise-date.dto.js';
 import { GetSalesDto } from './dto/get-sales.dto.js';
 import {
@@ -24,10 +25,12 @@ import {
   formatDateString,
   getTashkentToday,
   parseDateString,
+  addMonthsClamped,
 } from '../../common/helpers/tashkent-date.helper.js';
 import {
   formatPaymentItem,
   formatReceiptNumber,
+  normalizePlate,
   generateSaleReportText,
   validatePassportNumber,
   validatePassportPinfl,
@@ -43,6 +46,66 @@ export class SalesService {
     private readonly summaryService: SaleSummaryService,
     private readonly firebase: FirebaseService,
   ) {}
+
+  private validateCustomSchedule(
+    isPlan: boolean,
+    price: number,
+    downPayment: number,
+    months: number,
+    firstDueDateStr: string | null | undefined,
+    schedule: Array<{ due_date: string; amount: number; paid?: boolean }>,
+  ) {
+    if (!isPlan) {
+      throw new UnprocessableEntityException({
+        code: 'SCHEDULE_ONLY_FOR_PLAN',
+        message: 'Jadval faqat nasiya shartnomasi uchun kiritilishi mumkin',
+      });
+    }
+
+    if (schedule.length !== months) {
+      throw new UnprocessableEntityException({
+        code: 'SCHEDULE_LENGTH_MISMATCH',
+        message: `Jadvaldagi oylar soni (${schedule.length}) shartnoma muddatiga (${months}) teng bo‘lishi kerak`,
+      });
+    }
+
+    for (let i = 0; i < schedule.length; i++) {
+      const item = schedule[i];
+      if (!item.amount || item.amount <= 0) {
+        throw new UnprocessableEntityException({
+          code: 'INVALID_SCHEDULE_AMOUNT',
+          message: 'Oylik to‘lov summasi musbat bo‘lishi kerak',
+        });
+      }
+      if (i > 0 && item.due_date <= schedule[i - 1].due_date) {
+        throw new UnprocessableEntityException({
+          code: 'SCHEDULE_DATES_NOT_ASCENDING',
+          message: 'To‘lov sanalari ketma-ket o‘sib borishi kerak',
+        });
+      }
+    }
+
+    if (firstDueDateStr && schedule[0].due_date !== firstDueDateStr) {
+      throw new UnprocessableEntityException({
+        code: 'FIRST_DUE_DATE_MISMATCH',
+        message:
+          'Jadvaldagi birinchi sana birinchi to‘lov sanasiga teng bo‘lishi kerak',
+      });
+    }
+
+    const expectedFinanced = price - downPayment;
+    const actualSum = schedule.reduce(
+      (sum, item) => sum + Number(item.amount),
+      0,
+    );
+
+    if (actualSum !== expectedFinanced) {
+      throw new UnprocessableEntityException({
+        code: 'SCHEDULE_SUM_MISMATCH',
+        message: 'Oylar yig‘indisi qoldiqqa teng bo‘lishi kerak',
+      });
+    }
+  }
 
   /**
    * 5.2. POST /sales/preview
@@ -69,8 +132,49 @@ export class SalesService {
       }
     }
 
+    if (dto.schedule && dto.schedule.length > 0) {
+      this.validateCustomSchedule(
+        isPlan,
+        price,
+        downPayment,
+        months,
+        dto.first_due_date,
+        dto.schedule,
+      );
+
+      const customFinanced = price - downPayment;
+      const previewSchedule = dto.schedule.map((row, idx) => ({
+        number: idx + 1,
+        due_date: row.due_date,
+        amount: Number(row.amount),
+        covered: 0,
+        left: Number(row.amount),
+        state: 'upcoming',
+      }));
+
+      return {
+        monthly_payment: Number(dto.schedule[0].amount),
+        last_payment: Number(dto.schedule[dto.schedule.length - 1].amount),
+        financed: customFinanced,
+        total: downPayment + customFinanced,
+        schedule: previewSchedule,
+      };
+    }
+
     const planCalc = isPlan
-      ? this.summaryService.calculateInstallmentPlan(price, downPayment, months)
+      ? dto.schedule && dto.schedule.length > 0
+        ? {
+            remainder: price - downPayment,
+            financed: price - downPayment,
+            monthlyPayment: Number(dto.schedule[0].amount),
+            lastPayment: Number(dto.schedule[dto.schedule.length - 1].amount),
+            total: price,
+          }
+        : this.summaryService.calculateInstallmentPlan(
+            price,
+            downPayment,
+            months,
+          )
       : {
           remainder: 0,
           financed: 0,
@@ -119,6 +223,46 @@ export class SalesService {
     const price = Number(dto.price);
     const downPayment = Number(dto.down_payment || 0);
     const months = Number(dto.months || 0);
+    const todayStr = getTashkentToday();
+    const isLegacy = Boolean(dto.is_legacy);
+
+    if (isLegacy) {
+      if (dto.sale_date < '2023-01-01' || dto.sale_date > todayStr) {
+        throw new UnprocessableEntityException({
+          code: 'INVALID_LEGACY_SALE_DATE',
+          message:
+            'Avvalgi sotuv sanasi 2023-01-01 dan bugungacha bo‘lishi kerak',
+        });
+      }
+      if (dto.first_due_date) {
+        if (dto.first_due_date <= dto.sale_date) {
+          throw new UnprocessableEntityException({
+            code: 'FIRST_DUE_DATE_BEFORE_SALE',
+            message:
+              'Birinchi to‘lov sanasi sotuv kunidan keyin bo‘lishi kerak',
+          });
+        }
+        const maxFirstDue = addMonthsClamped(dto.sale_date, 3);
+        if (dto.first_due_date > maxFirstDue) {
+          throw new UnprocessableEntityException({
+            code: 'FIRST_DUE_DATE_TOO_FAR',
+            message:
+              'Birinchi to‘lov sanasi sotuv kunidan 3 oy ichida bo‘lishi kerak',
+          });
+        }
+      }
+    }
+
+    if (dto.schedule && dto.schedule.length > 0) {
+      this.validateCustomSchedule(
+        isPlan,
+        price,
+        downPayment,
+        months,
+        dto.first_due_date,
+        dto.schedule,
+      );
+    }
 
     if (isPlan) {
       if (downPayment >= price) {
@@ -137,7 +281,19 @@ export class SalesService {
     }
 
     const planCalc = isPlan
-      ? this.summaryService.calculateInstallmentPlan(price, downPayment, months)
+      ? dto.schedule && dto.schedule.length > 0
+        ? {
+            remainder: price - downPayment,
+            financed: price - downPayment,
+            monthlyPayment: Number(dto.schedule[0].amount),
+            lastPayment: Number(dto.schedule[dto.schedule.length - 1].amount),
+            total: price,
+          }
+        : this.summaryService.calculateInstallmentPlan(
+            price,
+            downPayment,
+            months,
+          )
       : {
           remainder: 0,
           financed: 0,
@@ -202,9 +358,21 @@ export class SalesService {
           currency: 'USD',
           note: dto.note || '',
           status: 'ACTIVE',
+          isLegacy,
         },
         include: { car: true },
       });
+
+      if (isPlan && dto.schedule && dto.schedule.length > 0) {
+        await tx.saleSchedule.createMany({
+          data: dto.schedule.map((row, idx) => ({
+            saleId: sale.id,
+            number: idx + 1,
+            dueDate: parseDateString(row.due_date),
+            amount: BigInt(row.amount),
+          })),
+        });
+      }
 
       // Step 3: Create initial payment if needed
       let initialPayment: any = null;
@@ -256,8 +424,10 @@ export class SalesService {
       return { sale, initialPayment };
     });
 
-    // Step 5: Send Push Notification asynchronously
-    this.sendSaleCreatedPush(dealershipId, result.sale).catch(() => null);
+    // Step 5: Send Push Notification asynchronously (skip for legacy)
+    if (!isLegacy) {
+      this.sendSaleCreatedPush(dealershipId, result.sale).catch(() => null);
+    }
 
     return this.getSaleById(dealershipId, result.sale.id);
   }
@@ -324,6 +494,27 @@ export class SalesService {
       where.status = query.status.toUpperCase() as any;
     }
 
+    if (
+      query.legacy !== undefined &&
+      query.legacy !== null &&
+      query.legacy !== ''
+    ) {
+      const isLegacyBool =
+        query.legacy === true ||
+        String(query.legacy).toLowerCase() === 'true' ||
+        String(query.legacy) === '1';
+      const isNotLegacyBool =
+        query.legacy === false ||
+        String(query.legacy).toLowerCase() === 'false' ||
+        String(query.legacy) === '0';
+
+      if (isLegacyBool) {
+        where.isLegacy = true;
+      } else if (isNotLegacyBool) {
+        where.isLegacy = false;
+      }
+    }
+
     if (query.q && query.q.trim()) {
       const search = query.q.trim();
       where.OR = [
@@ -343,6 +534,9 @@ export class SalesService {
         include: {
           car: true,
           payments: true,
+          schedules: {
+            orderBy: { number: 'asc' },
+          },
         },
       }),
       this.prisma.sale.count({ where }),
@@ -369,6 +563,9 @@ export class SalesService {
       where: { id, dealershipId },
       include: {
         car: true,
+        schedules: {
+          orderBy: { number: 'asc' },
+        },
         payments: {
           orderBy: { createdAt: 'desc' },
         },
@@ -429,6 +626,15 @@ export class SalesService {
         : null,
       promise_note: sale.promiseNote,
       status: String(sale.status).toLowerCase(),
+      is_legacy: Boolean(sale.isLegacy),
+      schedule:
+        sale.schedules && sale.schedules.length > 0
+          ? sale.schedules.map((s: any) => ({
+              number: s.number,
+              due_date: formatDateString(s.dueDate),
+              amount: Number(s.amount),
+            }))
+          : null,
       created_at: sale.createdAt,
       summary,
       ...(payments !== undefined ? { payments } : {}),
@@ -980,6 +1186,337 @@ export class SalesService {
     return {
       found: testSales.length,
       cleaned: cleanedCount,
+    };
+  }
+  /**
+   * POST /sales/legacy - Bitta soʻrovda avvalgi mashina, sotuv va toʻlovlarni saqlash
+   */
+  async createLegacySale(dealershipId: string, dto: CreateLegacySaleDto) {
+    const todayStr = getTashkentToday();
+
+    const carData = dto.car;
+    const saleData = dto.sale;
+    const schedule = dto.schedule || [];
+
+    // Validate sale date
+    if (saleData.sale_date < '2023-01-01' || saleData.sale_date > todayStr) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_LEGACY_SALE_DATE',
+        message:
+          'Avvalgi sotuv sanasi 2023-01-01 dan bugungacha bo‘lishi kerak',
+      });
+    }
+
+    if (
+      carData.seller_phone &&
+      carData.seller_phone.trim() !== '' &&
+      !/^\+998\d{9}$/.test(carData.seller_phone.trim())
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_SELLER_PHONE',
+        message:
+          'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
+      });
+    }
+
+    const price = Number(saleData.price);
+    const downPayment = Number(saleData.down_payment || 0);
+
+    if (downPayment > price) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_DOWN_PAYMENT',
+        message: 'Boshlang‘ich to‘lov narxdan oshib ketishi mumkin emas',
+      });
+    }
+
+    const isPlan = downPayment < price;
+    const months = isPlan ? Number(saleData.months || schedule.length || 0) : 0;
+
+    if (isPlan) {
+      this.validateCustomSchedule(
+        isPlan,
+        price,
+        downPayment,
+        months,
+        saleData.first_due_date,
+        schedule,
+      );
+
+      for (const item of schedule) {
+        if (item.paid && item.due_date > todayStr) {
+          throw new UnprocessableEntityException({
+            code: 'FUTURE_PAID_MONTH',
+            message: 'Kelajakdagi oyni to‘langan deb belgilab bo‘lmaydi',
+          });
+        }
+      }
+    }
+
+    const saleDate = parseDateString(saleData.sale_date);
+    const cleanPassportNumber = validatePassportNumber(
+      saleData.passport_number,
+    );
+    const cleanPassportPinfl = validatePassportPinfl(saleData.passport_pinfl);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      // 1. Create Car with status SOLD, createdAt = saleDate
+      const plateNormalized = normalizePlate(carData.plate);
+      const car = await tx.car.create({
+        data: {
+          dealershipId,
+          model: carData.model,
+          year: carData.year,
+          plate: carData.plate,
+          plateNormalized,
+          price: BigInt(carData.price || price),
+          status: 'SOLD',
+          sellerName: (carData.seller_name || '').trim(),
+          sellerPhone: (carData.seller_phone || '').trim(),
+          createdAt: saleDate,
+        },
+      });
+
+      // 2. Create Sale
+      const firstDueDate =
+        isPlan && schedule.length > 0
+          ? parseDateString(schedule[0].due_date)
+          : saleData.first_due_date
+            ? parseDateString(saleData.first_due_date)
+            : null;
+
+      const monthlyPayment =
+        isPlan && schedule.length > 0 ? Number(schedule[0].amount) : 0;
+      const lastPayment =
+        isPlan && schedule.length > 0
+          ? Number(schedule[schedule.length - 1].amount)
+          : 0;
+      const financed = isPlan ? price - downPayment : 0;
+
+      const sale = await tx.sale.create({
+        data: {
+          dealershipId,
+          carId: car.id,
+          buyerName: saleData.buyer_name,
+          buyerPhone: saleData.buyer_phone || '',
+          passportNumber: cleanPassportNumber,
+          passportPinfl: cleanPassportPinfl,
+          type: isPlan ? 'PLAN' : 'CASH',
+          saleDate,
+          price: BigInt(price),
+          downPayment: BigInt(downPayment),
+          actualDownPayment: BigInt(downPayment),
+          months,
+          firstDueDate,
+          monthlyPayment: BigInt(monthlyPayment),
+          lastPayment: BigInt(lastPayment),
+          financed: BigInt(financed),
+          currency: 'USD',
+          note: saleData.note || '',
+          status: 'ACTIVE',
+          isLegacy: true,
+          createdAt: saleDate,
+        },
+      });
+
+      // 3. Create schedule rows if plan
+      if (isPlan && schedule.length > 0) {
+        await tx.saleSchedule.createMany({
+          data: schedule.map((row, idx) => ({
+            saleId: sale.id,
+            number: idx + 1,
+            dueDate: parseDateString(row.due_date),
+            amount: BigInt(row.amount),
+          })),
+        });
+      }
+
+      // 4. Down payment
+      let receiptCounter =
+        (
+          await tx.dealership.findUnique({
+            where: { id: dealershipId },
+            select: { receiptCounter: true },
+          })
+        )?.receiptCounter || 0;
+
+      const createdPayments: any[] = [];
+
+      if (downPayment > 0 || !isPlan) {
+        receiptCounter++;
+        const downAmt = isPlan ? downPayment : price;
+        const downPay = await tx.payment.create({
+          data: {
+            dealershipId,
+            saleId: sale.id,
+            date: saleDate,
+            amount: BigInt(downAmt),
+            kind: isPlan ? 'DOWN' : 'CASH',
+            method: 'CASH',
+            note: isPlan ? 'Boshlang‘ich to‘lov' : 'To‘liq to‘lov',
+            currency: 'USD',
+            receiptNumber: formatReceiptNumber(receiptCounter),
+            createdAt: saleDate,
+          },
+        });
+        createdPayments.push(downPay);
+      }
+
+      // 5. Paid installment rows
+      if (isPlan) {
+        for (let i = 0; i < schedule.length; i++) {
+          const item = schedule[i];
+          if (item.paid) {
+            receiptCounter++;
+            const payDate = parseDateString(item.due_date);
+            const installmentPay = await tx.payment.create({
+              data: {
+                dealershipId,
+                saleId: sale.id,
+                date: payDate,
+                amount: BigInt(item.amount),
+                kind: 'INSTALLMENT',
+                method: 'CASH',
+                note: `${i + 1}-oy (avvalgi)`,
+                currency: 'USD',
+                receiptNumber: formatReceiptNumber(receiptCounter),
+                createdAt: payDate,
+              },
+            });
+            createdPayments.push(installmentPay);
+          }
+        }
+      }
+
+      // Update dealership receipt counter
+      await tx.dealership.update({
+        where: { id: dealershipId },
+        data: { receiptCounter },
+      });
+
+      // Check if all schedule items paid or cash sale -> mark CLOSED
+      const totalPaid = createdPayments.reduce(
+        (s, p) => s + Number(p?.amount || 0),
+        0,
+      );
+      if (totalPaid >= price) {
+        await tx.sale.update({
+          where: { id: sale.id },
+          data: { status: 'CLOSED' },
+        });
+        sale.status = 'CLOSED';
+      }
+
+      // Audit log
+      await tx.auditLog.create({
+        data: {
+          dealershipId,
+          action: 'sale.create_legacy',
+          entity: 'sale',
+          entityId: sale.id,
+          payload: {
+            car_id: car.id,
+            buyer_name: sale.buyerName,
+            price,
+            type: sale.type,
+            is_legacy: true,
+          },
+        },
+      });
+
+      return { car, sale, createdPayments };
+    });
+
+    return this.getSaleById(dealershipId, result.sale.id);
+  }
+
+  /**
+   * POST /sales/migrate-legacy - Eski izohlardagi [[AVVALGI]] va [[JADVAL ...]] larni ko'chirish
+   */
+  async migrateLegacyNotes(dealershipId?: string) {
+    const where: any = {};
+    if (dealershipId) where.dealershipId = dealershipId;
+
+    const sales = await this.prisma.sale.findMany({
+      where: {
+        ...where,
+        OR: [
+          { note: { contains: '[[AVVALGI]]' } },
+          { note: { contains: '[[JADVAL' } },
+        ],
+      },
+      include: {
+        schedules: true,
+      },
+    });
+
+    let migratedCount = 0;
+    const details: any[] = [];
+
+    for (const sale of sales) {
+      let note = sale.note || '';
+      let isLegacy = sale.isLegacy;
+      let scheduleCreated = false;
+
+      if (note.includes('[[AVVALGI]]')) {
+        isLegacy = true;
+        note = note.replace(/\[\[AVVALGI\]\]/gi, '');
+      }
+
+      const jadvalMatch = note.match(/\[\[JADVAL\s+([^\]]+)\]\]/i);
+      if (jadvalMatch) {
+        const rowsStr = jadvalMatch[1].trim();
+        const parts = rowsStr
+          .split(';')
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        if (sale.schedules.length === 0 && parts.length > 0) {
+          const scheduleData: any[] = [];
+          for (let i = 0; i < parts.length; i++) {
+            const [dStr, aStr] = parts[i].split(':');
+            if (dStr && aStr) {
+              scheduleData.push({
+                saleId: sale.id,
+                number: i + 1,
+                dueDate: parseDateString(dStr.trim()),
+                amount: BigInt(aStr.trim()),
+              });
+            }
+          }
+
+          if (scheduleData.length > 0) {
+            await this.prisma.saleSchedule.createMany({
+              data: scheduleData,
+            });
+            scheduleCreated = true;
+            isLegacy = true;
+          }
+        }
+
+        note = note.replace(/\[\[JADVAL\s+[^\]]+\]\]/gi, '');
+      }
+
+      const cleanNote = note.trim();
+      await this.prisma.sale.update({
+        where: { id: sale.id },
+        data: {
+          isLegacy,
+          note: cleanNote,
+        },
+      });
+
+      migratedCount++;
+      details.push({
+        sale_id: sale.id,
+        is_legacy: isLegacy,
+        schedule_created: scheduleCreated,
+      });
+    }
+
+    return {
+      found: sales.length,
+      migrated: migratedCount,
+      details,
     };
   }
 }

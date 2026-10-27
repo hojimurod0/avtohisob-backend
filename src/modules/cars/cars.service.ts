@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  UnprocessableEntityException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -40,6 +41,8 @@ export class CarsService {
       plate: car.plate,
       status: String(car.status).toLowerCase(),
       price: Number(car.price),
+      seller_name: car.sellerName || '',
+      seller_phone: car.sellerPhone || '',
       created_at: car.createdAt,
       updated_at: car.updatedAt,
       days_in_stock: daysInStock,
@@ -190,6 +193,18 @@ export class CarsService {
       }
     }
 
+    if (
+      dto.seller_phone &&
+      dto.seller_phone.trim() !== '' &&
+      !/^\+998\d{9}$/.test(dto.seller_phone.trim())
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_SELLER_PHONE',
+        message:
+          'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
+      });
+    }
+
     const car = await this.prisma.car.create({
       data: {
         dealershipId,
@@ -199,6 +214,8 @@ export class CarsService {
         plateNormalized,
         status: 'STOCK',
         price: BigInt(dto.price || 0),
+        sellerName: (dto.seller_name || '').trim(),
+        sellerPhone: (dto.seller_phone || '').trim(),
       },
     });
 
@@ -217,11 +234,32 @@ export class CarsService {
       });
     }
 
-    if (String(car.status).toUpperCase() !== 'STOCK') {
-      throw new ConflictException({
-        code: 'CAR_ALREADY_SOLD',
-        message: 'Sotilgan mashinani tahrirlab boʻlmaydi',
+    if (
+      dto.seller_phone !== undefined &&
+      dto.seller_phone !== null &&
+      dto.seller_phone.trim() !== '' &&
+      !/^\+998\d{9}$/.test(dto.seller_phone.trim())
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_SELLER_PHONE',
+        message:
+          'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
       });
+    }
+
+    if (String(car.status).toUpperCase() !== 'STOCK') {
+      // Sotilgan mashinada ham seller_* ni tahrirlash mumkin bo'lsin (boshqa maydonlar — eski qoida).
+      if (
+        dto.model !== undefined ||
+        dto.year !== undefined ||
+        dto.plate !== undefined ||
+        dto.price !== undefined
+      ) {
+        throw new ConflictException({
+          code: 'CAR_ALREADY_SOLD',
+          message: 'Sotilgan mashinani tahrirlab boʻlmaydi',
+        });
+      }
     }
 
     const data: any = {};
@@ -250,8 +288,11 @@ export class CarsService {
       data.plate = dto.plate;
       data.plateNormalized = plateNormalized;
     }
-    
+
     if (dto.price !== undefined) data.price = BigInt(dto.price);
+    if (dto.seller_name !== undefined) data.sellerName = dto.seller_name.trim();
+    if (dto.seller_phone !== undefined)
+      data.sellerPhone = dto.seller_phone.trim();
 
     const updated = await this.prisma.car.update({
       where: { id },

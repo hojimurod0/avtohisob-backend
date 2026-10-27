@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -57,5 +58,9 @@ export class CreateCarDto {
   })
   @IsOptional()
   @IsString()
+  @Matches(/^(\+998\d{9})?$/, {
+    message:
+      'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
+  })
   seller_phone?: string;
 }

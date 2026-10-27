@@ -125,6 +125,7 @@ export class ReportsService {
     const carsSoldThisMonth = await this.prisma.sale.count({
       where: {
         dealershipId,
+        isLegacy: false,
         saleDate: {
           gte: firstDayOfMonth,
           lte: lastDayOfMonth,

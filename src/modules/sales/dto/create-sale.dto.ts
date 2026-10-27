@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsArray,
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -8,8 +10,38 @@ import {
   Length,
   Matches,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+
+export class ScheduleRowDto {
+  @ApiProperty({
+    example: '2023-02-15',
+    description: 'Toʻlov sanasi (YYYY-MM-DD)',
+  })
+  @IsNotEmpty({ message: 'To‘lov sanasi kiritilishi shart' })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'Sana formati YYYY-MM-DD bo‘lishi kerak',
+  })
+  due_date!: string;
+
+  @ApiProperty({ example: 8000, description: 'Oylik toʻlov summasi' })
+  @IsNotEmpty({ message: 'Summa kiritilishi shart' })
+  @Type(() => Number)
+  @IsInt({ message: 'Summa butun son bo‘lishi kerak' })
+  @Min(1, { message: 'Summa musbat bo‘lishi kerak' })
+  amount!: number;
+
+  @ApiPropertyOptional({
+    example: true,
+    description: 'Allaqachon toʻlanganmi (legacy uchun)',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  paid?: boolean;
+}
 
 export class CreateSaleDto {
   @ApiProperty({
@@ -127,4 +159,24 @@ export class CreateSaleDto {
   @IsOptional()
   @IsString()
   passport_pinfl?: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    description: 'Avvalgi (2023-yildan oldin sotilgan) mashina belgisi',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  is_legacy?: boolean;
+
+  @ApiPropertyOptional({
+    type: [ScheduleRowDto],
+    description: 'Qoʻlda kiritilgan oylik toʻlovlar jadvali (ixtiyoriy)',
+    required: false,
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ScheduleRowDto)
+  schedule?: ScheduleRowDto[];
 }

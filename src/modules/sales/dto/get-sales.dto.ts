@@ -19,4 +19,13 @@ export class GetSalesDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   q?: string;
+
+  @ApiPropertyOptional({
+    example: 'true',
+    description:
+      'Avvalgi (legacy) mashinalar boʻyicha filter: true (faqat avvalgilar), false (faqat oddiylar), berilmasa hammasi',
+    required: false,
+  })
+  @IsOptional()
+  legacy?: string | boolean;
 }
