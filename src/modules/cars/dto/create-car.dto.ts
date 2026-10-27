@@ -21,7 +21,9 @@ export class CreateCarDto {
   @Type(() => Number)
   @IsInt({ message: 'Yil butun son boʻlishi kerak' })
   @Min(1950, { message: 'Yil 1950 dan kichik boʻlmasligi kerak' })
-  @Max(new Date().getFullYear() + 1, { message: 'Kelgusi yildan katta boʻlmasligi kerak' })
+  @Max(new Date().getFullYear() + 1, {
+    message: 'Kelgusi yildan katta boʻlmasligi kerak',
+  })
   year!: number;
 
   @ApiProperty({ example: '01 K 505 KK', description: 'Davlat raqami' })
@@ -29,18 +31,30 @@ export class CreateCarDto {
   @IsString()
   plate!: string;
 
-  @ApiPropertyOptional({ example: 310000000, description: 'Sotish narxi (soʻm)', required: false })
+  @ApiPropertyOptional({
+    example: 15000,
+    description: 'Sotish narxi ($)',
+    required: false,
+  })
   @IsOptional()
   @Type(() => Number)
   price?: number;
 
-  @ApiPropertyOptional({ example: 'Azizbek', description: 'Kimdan olingan (ism)', required: false })
+  @ApiPropertyOptional({
+    example: 'Azizbek',
+    description: 'Kimdan olingan (ism)',
+    required: false,
+  })
   @IsOptional()
   @IsString()
   @MaxLength(80, { message: 'Sotuvchi ismi 80 belgidan oshmasligi kerak' })
   seller_name?: string;
 
-  @ApiPropertyOptional({ example: '+998901234567', description: 'Sotuvchi telefoni', required: false })
+  @ApiPropertyOptional({
+    example: '+998901234567',
+    description: 'Sotuvchi telefoni',
+    required: false,
+  })
   @IsOptional()
   @IsString()
   seller_phone?: string;

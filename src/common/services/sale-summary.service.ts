@@ -89,10 +89,7 @@ export class SaleSummaryService {
       };
     }
 
-    let monthly = Math.floor(financed / months / 1000) * 1000;
-    if (monthly === 0) {
-      monthly = Math.floor(financed / months);
-    }
+    const monthly = Math.floor(financed / months);
 
     const last = financed - monthly * (months - 1);
     const total = downPayment + financed;

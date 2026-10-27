@@ -151,7 +151,7 @@ model Sale {
   monthlyPayment    BigInt     @default(0) @map("monthly_payment")
   lastPayment       BigInt     @default(0) @map("last_payment")
   financed          BigInt     @default(0)
-  currency          String     @default("UZS") @db.VarChar(3)
+  currency          String     @default("USD") @db.VarChar(3)
   note              String     @default("") @db.Text
   isLegacy          Boolean    @default(false) @map("is_legacy")
   promiseDate       DateTime?  @map("promise_date") @db.Date
@@ -181,10 +181,11 @@ model Payment {
   kind           PaymentKind
   method         PaymentMethod @default(CASH)
   note           String        @default("") @db.Text
-  currency       String        @default("UZS") @db.VarChar(3)
+  currency       String        @default("USD") @db.VarChar(3)
   exchangeRate   Decimal       @default(1) @map("exchange_rate") @db.Decimal(10, 4)
   contractAmount BigInt?       @map("contract_amount")
   receiptNumber  String        @map("receipt_number") @db.VarChar(20)
+  idempotencyKey String?       @map("idempotency_key") @db.VarChar(128)
   isVoided       Boolean       @default(false) @map("is_voided")
   voidReason     String        @default("") @map("void_reason") @db.Text
   voidedAt       DateTime?     @map("voided_at")
@@ -197,6 +198,7 @@ model Payment {
   @@index([saleId])
   @@index([dealershipId, date])
   @@index([receiptNumber])
+  @@index([dealershipId, idempotencyKey])
   @@map("payments")
 }
 

@@ -64,24 +64,14 @@ export class DevSmsService {
     message: string,
     options?: { from?: string; callbackUrl?: string },
   ): Promise<DevSmsSendResponse> {
-    const isDev = this.configService.isDev;
     const token = this.getToken();
     const cleanPhone = this.cleanPhone(phone);
     const from = options?.from || this.configService.sms.devsmsFrom;
 
     if (!token) {
-      this.logger.warn(
-        `[DevSMS] DEVSMS_TOKEN sozlanmagan (Telefon: ${cleanPhone})`,
+      this.logger.error(
+        `[DevSMS] DevSMS token sozlanmagan (Telefon: ${cleanPhone})`,
       );
-
-      if (isDev) {
-        return {
-          success: true,
-          message: 'Dev mode: SMS yuborish simulyatsiya qilindi',
-          data: { status: 'simulated', parts_count: 1 },
-        };
-      }
-
       throw new InternalServerErrorException('DevSMS token sozlanmagan');
     }
 
@@ -114,19 +104,9 @@ export class DevSmsService {
       const errorData = error.response?.data;
 
       this.logger.error(
-        `[DevSMS Xatolik] ${cleanPhone} raqamiga SMS ketmadi:`,
+        `[DevSMS xatolik] ${cleanPhone} raqamiga SMS ketmadi:`,
         errorData ?? error.message,
       );
-
-      if (isDev) {
-        this.logger.warn(`[DevSMS] Xatolik yuz berdi (Telefon: ${cleanPhone})`);
-
-        return {
-          success: true,
-          message: 'Dev mode: simulyatsiya bilan davom etildi',
-          data: { status: 'simulated_after_error' },
-        };
-      }
 
       throw new InternalServerErrorException(
         errorData?.error || 'DevSMS orqali xabar yuborishda xatolik yuz berdi',
@@ -200,7 +180,7 @@ export class DevSmsService {
     if (!token) {
       return {
         success: false,
-        error: 'DEVSMS_TOKEN sozlanmagan',
+        error: 'DevSMS token sozlanmagan',
       };
     }
 
@@ -238,7 +218,7 @@ export class DevSmsService {
   }): Promise<any> {
     const token = this.getToken();
     if (!token) {
-      throw new InternalServerErrorException('DEVSMS_TOKEN sozlanmagan');
+      throw new InternalServerErrorException('DevSMS token sozlanmagan');
     }
 
     const params: Record<string, any> = {};
@@ -277,7 +257,7 @@ export class DevSmsService {
   }): Promise<any> {
     const token = this.getToken();
     if (!token) {
-      throw new InternalServerErrorException('DEVSMS_TOKEN sozlanmagan');
+      throw new InternalServerErrorException('DevSMS token sozlanmagan');
     }
 
     try {

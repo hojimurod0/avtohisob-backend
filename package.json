@@ -18,6 +18,7 @@
     "prisma:deploy": "node scripts/resolve-failed-migrations.js && prisma migrate deploy",
     "prisma:push": "prisma db push",
     "prisma:reset": "prisma migrate reset",
+    "prisma:clean": "node --experimental-strip-types prisma/clean.ts",
     "prisma:seed": "node prisma/seed.ts",
     "prisma:studio": "prisma studio",
     "lint": "oxlint src/ test/",

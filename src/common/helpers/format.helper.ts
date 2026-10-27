@@ -40,7 +40,8 @@ export function formatMoney(amount: number | bigint): string {
   const parts = Number(amount)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  return `${parts} so'm`;
+
+  return `${parts} $`;
 }
 
 /**
@@ -193,7 +194,7 @@ export function formatPaymentItem(p: RawPayment) {
     kind: String(p.kind).toLowerCase(),
     method: String(p.method).toLowerCase(),
     note: p.note ?? null,
-    currency: p.currency ?? 'UZS',
+    currency: p.currency ?? 'USD',
     exchange_rate: Number(p.exchangeRate ?? 1),
     contract_amount:
       p.contractAmount !== null && p.contractAmount !== undefined

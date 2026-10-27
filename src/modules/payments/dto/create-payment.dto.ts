@@ -9,7 +9,7 @@ import {
 import { Type } from 'class-transformer';
 
 export class CreatePaymentDto {
-  @ApiProperty({ example: 7500000, description: 'Toʻlov summasi (soʻm)' })
+  @ApiProperty({ example: 1000, description: 'Toʻlov summasi ($)' })
   @IsNotEmpty({ message: 'Summa kiritilishi shart' })
   @Type(() => Number)
   @IsNumber()

@@ -58,7 +58,7 @@ export class FirebaseService implements OnModuleInit {
       }
 
       this.logger.warn(
-        'Firebase sozlamalari topilmadi. Mock bildirishnoma rejimi faollashtirildi.',
+        'Firebase sozlamalari topilmadi. Push bildirishnomalar yuborilmaydi (FCM nofaol).',
       );
     } catch (error: any) {
       this.logger.error('Firebase initsializatsiya xatosi:', error.message);
@@ -90,8 +90,9 @@ export class FirebaseService implements OnModuleInit {
     }
 
     if (!this.firebaseApp) {
-      this.logger.log(`[MOCK FCM SINGLE] "${token}": "${title}" - "${body}"`);
-      return { success: true, messageId: `mock-msg-${Date.now()}` };
+      this.logger.warn(`Firebase sozlanmagan: push bildirishnoma yuborilmadi`);
+
+      return { success: false, error: 'Firebase is not initialized' };
     }
 
     try {
@@ -154,8 +155,8 @@ export class FirebaseService implements OnModuleInit {
     if (!tokens || tokens.length === 0) return [];
 
     if (!this.firebaseApp) {
-      this.logger.log(
-        `[MOCK FCM MULTICAST] ${tokens.length} ta qurilmaga: "${title}" - "${body}" (tag: ${options?.androidTag || 'none'}, collapse: ${options?.collapseKey || 'none'})`,
+      this.logger.warn(
+        `Firebase sozlanmagan: push bildirishnoma yuborilmadi (${tokens.length} ta qurilma, mavzu: "${title}")`,
       );
 
       return [];

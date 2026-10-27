@@ -58,7 +58,7 @@ export class CreateSaleDto {
   @IsString()
   sale_date!: string;
 
-  @ApiProperty({ example: 310000000, description: 'Mashina narxi (soʻm)' })
+  @ApiProperty({ example: 15000, description: 'Mashina narxi ($)' })
   @IsNotEmpty({ message: 'Narx kiritilishi shart' })
   @Type(() => Number)
   @IsNumber()
@@ -66,8 +66,8 @@ export class CreateSaleDto {
   price!: number;
 
   @ApiProperty({
-    example: 0,
-    description: 'Boshlangʻich toʻlov',
+    example: 3000,
+    description: 'Boshlangʻich toʻlov ($)',
     required: false,
   })
   @IsOptional()

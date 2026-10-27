@@ -199,7 +199,7 @@ export class SalesService {
           monthlyPayment: BigInt(planCalc.monthlyPayment),
           lastPayment: BigInt(planCalc.lastPayment),
           financed: BigInt(planCalc.financed),
-          currency: 'UZS',
+          currency: 'USD',
           note: dto.note || '',
           status: 'ACTIVE',
         },
