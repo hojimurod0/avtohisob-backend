@@ -150,6 +150,31 @@ export class PaymentsService {
       });
     }
 
+    const todayStr = getTashkentToday();
+    const dateStr = dto.date ? formatDateString(dto.date) : todayStr;
+    const saleDateStr = formatDateString(sale.saleDate);
+
+    if (dateStr > todayStr) {
+      throw new UnprocessableEntityException({
+        code: 'FUTURE_PAYMENT_DATE',
+        message: 'To‘lov sanasi kelajakda bo‘lishi mumkin emas',
+      });
+    }
+
+    if (dateStr < saleDateStr) {
+      throw new UnprocessableEntityException({
+        code: 'PAYMENT_BEFORE_SALE',
+        message: 'To‘lov sanasi sotuv sanasidan oldin bo‘lishi mumkin emas',
+      });
+    }
+
+    if (sale.isLegacy && dateStr < '2023-01-01') {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_PAYMENT_DATE',
+        message: 'To‘lov sanasi 2023-01-01 dan oldin bo‘lishi mumkin emas',
+      });
+    }
+
     const paymentDate = parseDateString(dto.date);
     const methodUpper = (dto.method?.toUpperCase() || 'CASH') as any;
 
@@ -217,16 +242,19 @@ export class PaymentsService {
       allPayments,
     );
 
-    // 6. Send push notification in background
-    this.sendPaymentReceivedPush(
-      dealershipId,
-      sale,
-      dto.amount,
-      dto.method,
-      result.payment,
-      excludeToken,
-      updatedSummary,
-    ).catch(() => null);
+    // 6. Send push notification in background (skip for legacy / past-dated payments)
+    const isPastDatedLegacy = Boolean(sale.isLegacy);
+    if (!isPastDatedLegacy) {
+      this.sendPaymentReceivedPush(
+        dealershipId,
+        sale,
+        dto.amount,
+        dto.method,
+        result.payment,
+        excludeToken,
+        updatedSummary,
+      ).catch(() => null);
+    }
 
     return {
       payment: formatPaymentItem(result.payment),

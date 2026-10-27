@@ -45,6 +45,13 @@ export interface PaymentAllocationItem {
   is_fully_covered: boolean;
 }
 
+export interface CustomScheduleItem {
+  number?: number;
+  due_date?: string | Date;
+  dueDate?: string | Date;
+  amount: number | bigint;
+}
+
 export interface MinimalSaleInput {
   type: string;
   saleDate: Date | string;
@@ -56,6 +63,8 @@ export interface MinimalSaleInput {
   monthlyPayment?: number | bigint;
   lastPayment?: number | bigint;
   financed?: number | bigint;
+  schedules?: CustomScheduleItem[] | null;
+  schedule?: CustomScheduleItem[] | null;
 }
 
 export interface MinimalPaymentInput {
@@ -75,7 +84,27 @@ export class SaleSummaryService {
     price: number,
     downPayment: number,
     months: number,
+    customSchedules?: CustomScheduleItem[] | null,
   ): InstallmentPlanCalculation {
+    if (customSchedules && customSchedules.length > 0) {
+      const financed = customSchedules.reduce(
+        (s, it) => s + Number(it.amount),
+        0,
+      );
+      const monthlyPayment = Number(customSchedules[0].amount);
+      const lastPayment = Number(
+        customSchedules[customSchedules.length - 1].amount,
+      );
+      const total = downPayment + financed;
+      return {
+        remainder: financed,
+        financed,
+        monthlyPayment,
+        lastPayment,
+        total,
+      };
+    }
+
     const remainder = Math.max(0, price - downPayment);
     const financed = remainder;
 
@@ -145,14 +174,45 @@ export class SaleSummaryService {
         : null;
     const months = Number(sale.months || 0);
 
-    const planCalc = isPlan
-      ? this.calculateInstallmentPlan(price, downPayment, months)
-      : null;
+    const customSchedules =
+      Array.isArray((sale as any).schedules) &&
+      (sale as any).schedules.length > 0
+        ? (sale as any).schedules
+        : Array.isArray((sale as any).schedule) &&
+            (sale as any).schedule.length > 0
+          ? (sale as any).schedule
+          : null;
 
-    const financed = isPlan ? planCalc!.financed : 0;
-    const monthlyPayment = isPlan ? planCalc!.monthlyPayment : 0;
-    const lastPayment = isPlan ? planCalc!.lastPayment : 0;
-    const total = isPlan ? downPayment + financed : price;
+    let financed = 0;
+    let monthlyPayment = 0;
+    let lastPayment = 0;
+    let total = price;
+    let effectiveMonths = months;
+
+    if (isPlan) {
+      if (customSchedules) {
+        effectiveMonths = customSchedules.length;
+        financed = customSchedules.reduce(
+          (sum: number, it: any) => sum + Number(it.amount),
+          0,
+        );
+        monthlyPayment = Number(customSchedules[0].amount);
+        lastPayment = Number(
+          customSchedules[customSchedules.length - 1].amount,
+        );
+        total = downPayment + financed;
+      } else {
+        const planCalc = this.calculateInstallmentPlan(
+          price,
+          downPayment,
+          months,
+        );
+        financed = planCalc.financed;
+        monthlyPayment = planCalc.monthlyPayment;
+        lastPayment = planCalc.lastPayment;
+        total = downPayment + financed;
+      }
+    }
 
     // Filter active (non-voided) payments
     const activePayments = payments.filter((p) => !p.isVoided);
@@ -205,18 +265,26 @@ export class SaleSummaryService {
 
     const schedule: ScheduleItem[] = [];
     const dueDates = isPlan
-      ? this.buildScheduleDates(
-          saleDateStr,
-          sale.firstDueDate ? formatDateString(sale.firstDueDate) : null,
-          months,
-        )
+      ? customSchedules
+        ? customSchedules.map((it: any) =>
+            formatDateString(it.dueDate || it.due_date),
+          )
+        : this.buildScheduleDates(
+            saleDateStr,
+            sale.firstDueDate ? formatDateString(sale.firstDueDate) : null,
+            effectiveMonths,
+          )
       : [];
 
     let nextItem: ScheduleItem | null = null;
     let paidMonthsCount = 0;
 
-    for (let n = 1; n <= months; n++) {
-      const amountN = n === months ? lastPayment : monthlyPayment;
+    for (let n = 1; n <= effectiveMonths; n++) {
+      const amountN = customSchedules
+        ? Number(customSchedules[n - 1].amount)
+        : n === effectiveMonths
+          ? lastPayment
+          : monthlyPayment;
       const dueDate = dueDates[n - 1];
 
       const covered = Math.min(amountN, credit);

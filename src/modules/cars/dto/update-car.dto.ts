@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -33,14 +34,26 @@ export class UpdateCarDto {
   @Type(() => Number)
   price?: number;
 
-  @ApiPropertyOptional({ example: 'Azizbek', description: 'Kimdan olingan (ism)', required: false })
+  @ApiPropertyOptional({
+    example: 'Azizbek',
+    description: 'Kimdan olingan (ism)',
+    required: false,
+  })
   @IsOptional()
   @IsString()
   @MaxLength(80, { message: 'Sotuvchi ismi 80 belgidan oshmasligi kerak' })
   seller_name?: string;
 
-  @ApiPropertyOptional({ example: '+998901234567', description: 'Sotuvchi telefoni', required: false })
+  @ApiPropertyOptional({
+    example: '+998901234567',
+    description: 'Sotuvchi telefoni',
+    required: false,
+  })
   @IsOptional()
   @IsString()
+  @Matches(/^(\+998\d{9})?$/, {
+    message:
+      'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
+  })
   seller_phone?: string;
 }

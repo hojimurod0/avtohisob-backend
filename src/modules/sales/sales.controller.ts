@@ -26,6 +26,7 @@ import {
 } from '@nestjs/swagger';
 import { SalesService } from './sales.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
+import { CreateLegacySaleDto } from './dto/create-legacy-sale.dto.js';
 import { PromiseDateDto } from './dto/promise-date.dto.js';
 import { CancelSaleDto } from './dto/cancel-sale.dto.js';
 import { GetSalesDto } from './dto/get-sales.dto.js';
@@ -68,6 +69,21 @@ export class SalesController {
   })
   async previewSale(@Body() dto: CreateSaleDto) {
     return this.salesService.previewSale(dto);
+  }
+
+  @Post('legacy')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary:
+      'Avvalgi mashinani sotuv tarixi bilan kiritish (bitta tranzaksiyada)',
+    description:
+      'Ilovadan oldin (2023-yildan) sotilgan mashina, xaridor va toʻlangan oylarni biratoʻla saqlaydi.',
+  })
+  async createLegacySale(
+    @CurrentDealershipId() dealershipId: string,
+    @Body() dto: CreateLegacySaleDto,
+  ) {
+    return this.salesService.createLegacySale(dealershipId, dto);
   }
 
   @Post()
@@ -244,6 +260,16 @@ export class SalesController {
   })
   async migratePassport(@CurrentDealershipId() dealershipId: string) {
     return this.salesService.migratePassportNotes(dealershipId);
+  }
+
+  @Post('migrate-legacy')
+  @ApiOperation({
+    summary: 'Eski izohlardagi avvalgi mashina va jadvallarni ko‘chirish',
+    description:
+      '[[AVVALGI]] va [[JADVAL ...]] belgilarini ustunlarga va sale_schedule ga ko‘chiradi va izohni tozalaydi.',
+  })
+  async migrateLegacy(@CurrentDealershipId() dealershipId: string) {
+    return this.salesService.migrateLegacyNotes(dealershipId);
   }
 
   @Post('cleanup-test-data')
