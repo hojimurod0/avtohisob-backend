@@ -68,7 +68,9 @@ async function bootstrap() {
       // Vercel: faqat shu loyihaning domeni va uning preview'lari (istalgan *.vercel.app emas).
       if (
         defaultAllowedOrigins.includes(origin) ||
-        /^https:\/\/avto-diler-frontend(-[a-z0-9-]+)?\.vercel\.app$/.test(origin)
+        /^https:\/\/avto-diler-frontend(-[a-z0-9-]+)?\.vercel\.app$/.test(
+          origin,
+        )
       ) {
         return callback(null, true);
       }
@@ -160,8 +162,6 @@ async function bootstrap() {
 
   const document = SwaggerModule.createDocument(app, config);
 
-  // Swagger dokumentatsiyasini HTTP Basic Auth orqali himoyalash. Parol kodda yo'q:
-  // SWAGGER_PASSWORD berilmasa, production'da hujjat umuman ochilmaydi.
   const swaggerUser = process.env.SWAGGER_USER?.trim() || 'admin';
   const swaggerPassword = process.env.SWAGGER_PASSWORD?.trim() || '';
   const swaggerEnabled = !isProd || swaggerPassword.length >= 12;
@@ -172,6 +172,7 @@ async function bootstrap() {
       if (!swaggerEnabled) {
         return res.status(404).send('Not Found');
       }
+
       const authHeader = req.headers?.authorization;
       if (!authHeader || !authHeader.startsWith('Basic ')) {
         res.setHeader(
