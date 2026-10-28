@@ -53,6 +53,7 @@ model Dealership {
   isActive                 Boolean   @default(true) @map("is_active")
   failedAttempts           Int       @default(0) @map("failed_attempts")
   lockedUntil              DateTime? @map("locked_until")
+  passwordChangedAt        DateTime? @map("password_changed_at")
   accountantPhone          String?   @map("accountant_phone") @db.VarChar(13)
   accountantTelegramChatId String?   @map("accountant_telegram_chat_id") @db.VarChar(40)
   reminderEnabled          Boolean   @default(true) @map("reminder_enabled")

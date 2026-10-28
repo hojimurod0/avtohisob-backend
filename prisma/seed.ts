@@ -9,18 +9,8 @@ const adapter = new PrismaPg({
 
 const prisma = new PrismaClient({ adapter });
 
-// Deterministic UUID for demo dealership
-const DEMO_DEALERSHIP_ID = '11111111-1111-4111-8111-111111111111';
-
-function calculatePlan(price: number, down: number, months: number) {
-  const financed = price - down;
-  const monthly = Math.floor(financed / months);
-  const lastMonthly = financed - monthly * (months - 1);
-  return { financed, monthly, lastMonthly };
-}
-
 async function main() {
-  console.log('>> [SEED] Eski maʼlumotlar tozalanmoqda...');
+  console.log('--- [SEED] Eski maʼlumotlar to‘liq tozalanmoqda... ---');
   await prisma.refreshToken.deleteMany();
   await prisma.notification.deleteMany();
   await prisma.deviceToken.deleteMany();
@@ -31,31 +21,28 @@ async function main() {
   await prisma.carExpense.deleteMany();
   await prisma.car.deleteMany();
   await prisma.dealership.deleteMany();
-  console.log('>> [SEED] Eski maʼlumotlar tozalandi.');
+  console.log('--- [SEED] Baza muvaffaqiyatli tozalandi. ---');
 
-  // Dealership (Diler hisobi: +998940090356, PIN: 7777)
-  const passwordHash = await bcrypt.hash('7777', 10);
+  // 1. Diler hisobi (Login: +998914887070, Parol: 7070)
+  const passwordHash = await bcrypt.hash('7070', 10);
   const dealership = await prisma.dealership.create({
     data: {
-      id: DEMO_DEALERSHIP_ID,
-      name: 'Avto Lux',
-      phone: '+998940090356',
+      name: 'Arabboy aka',
+      phone: '+998914887070',
       passwordHash,
       role: 'OWNER',
       isActive: true,
-      accountantPhone: '+998901234567',
-      accountantTelegramChatId: '',
+      accountantPhone: '+998914887070',
       reminderEnabled: true,
       reminderTime: '09:00',
-      receiptCounter: 0,
+      receiptCounter: 4,
     },
   });
 
-  console.log(
-    `>> [SEED] Diler hisobi yaratildi: ${dealership.phone} (PIN: 7777)`,
-  );
+  console.log(`>> [SEED] Diler yaratildi: ${dealership.phone} (Parol: 7070)`);
 
   const now = new Date();
+
   const daysAgo = (n: number) => {
     const d = new Date(now);
     d.setDate(d.getDate() - n);
@@ -68,1393 +55,295 @@ async function main() {
     return d;
   };
 
-  let receiptCounter = 0;
+  // ============================================================================
+  // OMBORDA TURGAN MASHINALAR (2 ta) — status = 'STOCK'
+  // ============================================================================
 
-  // Helper to create sold cars on plan (installments)
-  async function createSoldPlanCar(params: {
-    model: string;
-    year: number;
-    plate: string;
-    carCost: number;
-    buyerName: string;
-    buyerPhone: string;
-    saleDaysAgo: number;
-    firstDueDaysAgo: number;
-    price: number;
-    downPayment: number;
-    months: number;
-    installmentsPaid?: { daysAgo: number; amount: number }[];
-    promiseDaysFromNow?: number | null;
-    promiseNote?: string;
-  }) {
-    const saleDate = daysAgo(params.saleDaysAgo);
-    const firstDueDate = daysAgo(params.firstDueDaysAgo);
-    const plan = calculatePlan(params.price, params.downPayment, params.months);
-
-    const car = await prisma.car.create({
-      data: {
-        dealershipId: dealership.id,
-        model: params.model,
-        year: params.year,
-        plate: params.plate,
-        plateNormalized: params.plate.replace(/\s+/g, '').toUpperCase(),
-        status: 'SOLD',
-        price: BigInt(params.price),
-        createdAt: saleDate,
-      },
-    });
-
-    if (params.carCost > 0) {
-      await prisma.carExpense.create({
-        data: {
-          dealershipId: dealership.id,
-          carId: car.id,
-          date: saleDate,
-          title: 'Mashina olingan narxi',
-          amount: BigInt(params.carCost),
-        },
-      });
-    }
-
-    const sale = await prisma.sale.create({
-      data: {
-        dealershipId: dealership.id,
-        carId: car.id,
-        buyerName: params.buyerName,
-        buyerPhone: params.buyerPhone,
-        type: 'PLAN',
-        saleDate,
-        price: BigInt(params.price),
-        downPayment: BigInt(params.downPayment),
-        actualDownPayment: BigInt(params.downPayment),
-        months: params.months,
-        firstDueDate,
-        monthlyPayment: BigInt(plan.monthly),
-        lastPayment: BigInt(plan.lastMonthly),
-        financed: BigInt(plan.financed),
-        currency: 'USD',
-        status: 'ACTIVE',
-        promiseDate:
-          params.promiseDaysFromNow !== null &&
-          params.promiseDaysFromNow !== undefined
-            ? daysFromNow(params.promiseDaysFromNow)
-            : null,
-        promiseNote: params.promiseNote || '',
-        createdAt: saleDate,
-      },
-    });
-
-    // Down payment
-    if (params.downPayment > 0) {
-      receiptCounter++;
-      await prisma.payment.create({
-        data: {
-          dealershipId: dealership.id,
-          saleId: sale.id,
-          date: saleDate,
-          amount: BigInt(params.downPayment),
-          kind: 'DOWN',
-          method: 'CASH',
-          currency: 'USD',
-          receiptNumber: `KVT-${String(receiptCounter).padStart(6, '0')}`,
-          createdAt: saleDate,
-        },
-      });
-    }
-
-    // Installment payments
-    if (params.installmentsPaid) {
-      for (const inst of params.installmentsPaid) {
-        receiptCounter++;
-        const pDate = daysAgo(inst.daysAgo);
-        await prisma.payment.create({
-          data: {
-            dealershipId: dealership.id,
-            saleId: sale.id,
-            date: pDate,
-            amount: BigInt(inst.amount),
-            kind: 'INSTALLMENT',
-            method: 'CASH',
-            currency: 'USD',
-            receiptNumber: `KVT-${String(receiptCounter).padStart(6, '0')}`,
-            createdAt: pDate,
-          },
-        });
-      }
-    }
-
-    return { car, sale };
-  }
-
-  // ==============================================================================
-  // 3. 5 TA QARZDOR (OVERDUE) NASIYA SAVDOLARI (MOCK DATA)
-  // ==============================================================================
-
-  // 1. Abror Toshmatov - Cobalt (35 kun kechikkan)
-  await createSoldPlanCar({
-    model: 'Chevrolet Cobalt',
-    year: 2024,
-    plate: '01 A 123 AA',
-    carCost: 9_500,
-    buyerName: 'Abror Toshmatov',
-    buyerPhone: '+998935554411',
-    saleDaysAgo: 65,
-    firstDueDaysAgo: 35,
-    price: 15_000,
-    downPayment: 3_000,
-    months: 12,
-    installmentsPaid: [],
-    promiseDaysFromNow: 4,
-    promiseNote: "Hafta oxirigacha to'liq yopaman dedi",
-  });
-
-  // 2. Sardor Karimov - Gentra (60 kun kechikkan)
-  await createSoldPlanCar({
-    model: 'Chevrolet Gentra',
-    year: 2023,
-    plate: '01 D 456 CC',
-    carCost: 10_000,
-    buyerName: 'Sardor Karimov',
-    buyerPhone: '+998901234567',
-    saleDaysAgo: 90,
-    firstDueDaysAgo: 60,
-    price: 13_000,
-    downPayment: 3_000,
-    months: 10,
-    installmentsPaid: [],
-    promiseDaysFromNow: 2,
-    promiseNote: "Mijoz xorijdan pul o'tkazmasini kutmoqda",
-  });
-
-  // 3. Bobur Mirzayev - Tracker 2 (20 kun kechikkan)
-  await createSoldPlanCar({
-    model: 'Chevrolet Tracker 2',
-    year: 2023,
-    plate: '10 Y 789 YY',
-    carCost: 14_000,
-    buyerName: 'Bobur Mirzayev',
-    buyerPhone: '+998942223344',
-    saleDaysAgo: 50,
-    firstDueDaysAgo: 20,
-    price: 18_000,
-    downPayment: 6_000,
-    months: 12,
-    installmentsPaid: [],
-    promiseDaysFromNow: null,
-    promiseNote: "Telefon ko'tarmayapti, SMS eslatma yuborildi",
-  });
-
-  // 4. Jamshid Ismoilov - Onix Premier (45 kun kechikkan)
-  await createSoldPlanCar({
-    model: 'Chevrolet Onix Premier',
-    year: 2024,
-    plate: '01 M 111 MM',
-    carCost: 11_000,
-    buyerName: 'Jamshid Ismoilov',
-    buyerPhone: '+998971112233',
-    saleDaysAgo: 75,
-    firstDueDaysAgo: 45,
-    price: 14_000,
-    downPayment: 4_000,
-    months: 15,
-    installmentsPaid: [],
-    promiseDaysFromNow: 5,
-    promiseNote: 'Oylik maoshini kutmoqda, 25-sanagacha beradi',
-  });
-
-  // 5. Otabek Yusupov - Kia K5 GT-Line (50 kun kechikkan)
-  await createSoldPlanCar({
-    model: 'Kia K5 GT-Line',
-    year: 2023,
-    plate: '01 K 505 KK',
-    carCost: 20_000,
-    buyerName: 'Otabek Yusupov',
-    buyerPhone: '+998907776655',
-    saleDaysAgo: 110,
-    firstDueDaysAgo: 50,
-    price: 26_000,
-    downPayment: 6_000,
-    months: 12,
-    installmentsPaid: [],
-    promiseDaysFromNow: 3,
-    promiseNote: "Biznes sherigi pul o'tkazishi bilan to'laydi",
-  });
-
-  // 6. Dilshod Aliyev - Chevrolet Malibu 2 (Qisman to'lov namunasi: 3 000 $ dan 1 500 $ to'langan)
-  await createSoldPlanCar({
-    model: 'Chevrolet Malibu 2',
-    year: 2024,
-    plate: '01 Z 707 ZZ',
-    carCost: 19_000,
-    buyerName: 'Dilshod Aliyev',
-    buyerPhone: '+998909998877',
-    saleDaysAgo: 40,
-    firstDueDaysAgo: 10,
-    price: 24_000,
-    downPayment: 6_000,
-    months: 6,
-    installmentsPaid: [
-      { daysAgo: 5, amount: 1_500 }, // 3 000 $ oylik to'lovdan 1 500 $ to'langan (qoldiq: 1 500 $)
-    ],
-    promiseDaysFromNow: 3,
-    promiseNote: 'Qolgan 1 500 $ ni 3 kundan keyin beraman dedi',
-  });
-
-  // ==============================================================================
-  // 5. OMBORDAGI MASHINALAR (100 TA MOCK MASHINA - STOCK)
-  // ==============================================================================
-
-  const stockCars = [
-    {
-      model: 'Chevrolet Cobalt Style',
-      year: 2024,
-      plate: '10 K 125 JJ',
-      plateNormalized: '10K125JJ',
-      price: 11600,
-      cost: 10300,
-      sellerName: 'Azizbek Karimov',
-      sellerPhone: '+998901112233',
-      daysAgo: 44,
+  // 1. Onix — 12 000 $
+  const carOnix = await prisma.car.create({
+    data: {
+      dealershipId: dealership.id,
+      model: 'Chevrolet Onix',
+      year: 2023,
+      plate: '01A777AA',
+      plateNormalized: '01A777AA',
+      price: BigInt(12000),
+      status: 'STOCK',
+      sellerName: 'Ravshan Karimov',
+      sellerPhone: '+998901234567',
+      createdAt: daysAgo(10),
     },
-    {
-      model: 'Chevrolet Cobalt LTZ',
+  });
+
+  await prisma.carExpense.create({
+    data: {
+      dealershipId: dealership.id,
+      carId: carOnix.id,
+      title: 'Mashina sotib olingan narxi',
+      amount: BigInt(11200),
+      date: daysAgo(10),
+    },
+  });
+
+  console.log('>> [SEED] 1. Onix (12 000 $) — Omborda yaratildi.');
+
+  // 2. Cobalt — 10 000 $
+  const carCobalt = await prisma.car.create({
+    data: {
+      dealershipId: dealership.id,
+      model: 'Chevrolet Cobalt',
+      year: 2022,
+      plate: '01B888BB',
+      plateNormalized: '01B888BB',
+      price: BigInt(10000),
+      status: 'STOCK',
+      sellerName: 'Dilshod Mahmudov',
+      sellerPhone: '+998939876543',
+      createdAt: daysAgo(15),
+    },
+  });
+
+  await prisma.carExpense.create({
+    data: {
+      dealershipId: dealership.id,
+      carId: carCobalt.id,
+      title: 'Mashina sotib olingan narxi',
+      amount: BigInt(9400),
+      date: daysAgo(15),
+    },
+  });
+
+  console.log('>> [SEED] 2. Cobalt (10 000 $) — Omborda yaratildi.');
+
+  // ============================================================================
+  // SOTILGAN MASHINALAR (3 ta) — status = 'SOLD'
+  // ============================================================================
+
+  // 3. Gentra — 10 000 $ (Naqd sotilgan, to‘liq yopilgan: CLOSED)
+  const carGentra = await prisma.car.create({
+    data: {
+      dealershipId: dealership.id,
+      model: 'Chevrolet Gentra',
+      year: 2021,
+      plate: '01C999CC',
+      plateNormalized: '01C999CC',
+      price: BigInt(10000),
+      status: 'SOLD',
+      sellerName: 'Botir Aliyev',
+      sellerPhone: '+998971112233',
+      createdAt: daysAgo(13),
+    },
+  });
+
+  await prisma.carExpense.create({
+    data: {
+      dealershipId: dealership.id,
+      carId: carGentra.id,
+      title: 'Mashina sotib olingan narxi',
+      amount: BigInt(9200),
+      date: daysAgo(13),
+    },
+  });
+
+  const saleGentra = await prisma.sale.create({
+    data: {
+      dealershipId: dealership.id,
+      carId: carGentra.id,
+      buyerName: 'Javohir Toshmatov',
+      buyerPhone: '+998901112233',
+      type: 'CASH',
+      saleDate: daysAgo(13),
+      price: BigInt(10000),
+      downPayment: BigInt(10000),
+      actualDownPayment: BigInt(10000),
+      status: 'CLOSED',
+      currency: 'USD',
+      note: 'Naqd to‘liq to‘langan shartnoma',
+      createdAt: daysAgo(13),
+    },
+  });
+
+  await prisma.payment.create({
+    data: {
+      dealershipId: dealership.id,
+      saleId: saleGentra.id,
+      amount: BigInt(10000),
+      kind: 'CASH',
+      method: 'CASH',
+      receiptNumber: 'KVT-000001',
+      date: daysAgo(13),
+      note: 'To‘liq naqd to‘lov',
+      currency: 'USD',
+      createdAt: daysAgo(13),
+    },
+  });
+
+  console.log('>> [SEED] 3. Gentra (10 000 $) — Naqd sotilgan (Yopilgan).');
+
+  // 4. Nexia 3 — 7 000 $ (Nasiyaga sotilgan, QARZDORLAR bo‘limida — to‘lov kechikkan)
+  const carNexia = await prisma.car.create({
+    data: {
+      dealershipId: dealership.id,
+      model: 'Chevrolet Nexia 3',
       year: 2020,
-      plate: '75 B 532 AD',
-      plateNormalized: '75B532AD',
-      price: 10600,
-      cost: 8900,
-      sellerName: 'Sardor Aliyev',
-      sellerPhone: '+998902223344',
-      daysAgo: 39,
-    },
-    {
-      model: 'Chevrolet Cobalt GS',
-      year: 2023,
-      plate: '70 Z 303 VR',
-      plateNormalized: '70Z303VR',
-      price: 12400,
-      cost: 10600,
-      sellerName: 'Jamshid Rahimov',
-      sellerPhone: '+998903334455',
-      daysAgo: 18,
-    },
-    {
-      model: 'Chevrolet Gentra 3-pozitsiya Elegant',
-      year: 2021,
-      plate: '90 G 925 RM',
-      plateNormalized: '90G925RM',
-      price: 12700,
-      cost: 10600,
-      sellerName: 'Bobur Mansurov',
-      sellerPhone: '+998914445566',
-      daysAgo: 22,
-    },
-    {
-      model: 'Chevrolet Gentra Black Edition',
-      year: 2022,
-      plate: '10 E 489 NN',
-      plateNormalized: '10E489NN',
-      price: 14400,
-      cost: 12200,
-      sellerName: 'Dilshod Qodirov',
-      sellerPhone: '+998915556677',
-      daysAgo: 3,
-    },
-    {
-      model: 'Chevrolet Tracker 2 Premier',
-      year: 2024,
-      plate: '70 P 227 DV',
-      plateNormalized: '70P227DV',
-      price: 17600,
-      cost: 15800,
-      sellerName: 'Farrux Usmonov',
-      sellerPhone: '+998936667788',
-      daysAgo: 40,
-    },
-    {
-      model: 'Chevrolet Tracker 2 Redline',
-      year: 2024,
-      plate: '75 D 296 BJ',
-      plateNormalized: '75D296BJ',
-      price: 18400,
-      cost: 16700,
-      sellerName: 'Otabek Rustamov',
-      sellerPhone: '+998937778899',
-      daysAgo: 15,
-    },
-    {
-      model: 'Chevrolet Tracker 2 RS',
-      year: 2024,
-      plate: '50 S 384 ZN',
-      plateNormalized: '50S384ZN',
-      price: 19200,
-      cost: 16400,
-      sellerName: 'Jasur Mirzayev',
-      sellerPhone: '+998948889900',
-      daysAgo: 14,
-    },
-    {
-      model: 'Chevrolet Onix Premier 1',
-      year: 2024,
-      plate: '85 Z 799 DY',
-      plateNormalized: '85Z799DY',
-      price: 15300,
-      cost: 12800,
-      sellerName: 'Bekzod Normatov',
-      sellerPhone: '+998949990011',
-      daysAgo: 16,
-    },
-    {
-      model: 'Chevrolet Onix Premier 2 Redline',
-      year: 2023,
-      plate: '60 K 488 ZV',
-      plateNormalized: '60K488ZV',
-      price: 15400,
-      cost: 13500,
-      sellerName: 'Ulugbek Ergashev',
-      sellerPhone: '+998971110022',
-      daysAgo: 4,
-    },
-    {
-      model: 'Chevrolet Damas D1',
-      year: 2022,
-      plate: '01 M 924 PK',
-      plateNormalized: '01M924PK',
-      price: 6400,
-      cost: 5400,
-      sellerName: 'Sherzod Yoqubov',
-      sellerPhone: '+998972221133',
-      daysAgo: 37,
-    },
-    {
-      model: 'Chevrolet Damas Deluxe',
-      year: 2024,
-      plate: '40 Z 317 TP',
-      plateNormalized: '40Z317TP',
-      price: 8000,
-      cost: 6600,
-      sellerName: 'Umid Xoliqov',
-      sellerPhone: '+998973332244',
-      daysAgo: 9,
-    },
-    {
-      model: 'Chevrolet Labo',
-      year: 2022,
-      plate: '85 V 674 KX',
-      plateNormalized: '85V674KX',
-      price: 7100,
-      cost: 6400,
-      sellerName: 'Ilhom Ahmedov',
-      sellerPhone: '+998994443355',
-      daysAgo: 26,
-    },
-    {
-      model: 'Chevrolet Malibu 2 Premier 2.0T',
-      year: 2022,
-      plate: '25 U 241 TD',
-      plateNormalized: '25U241TD',
-      price: 24900,
-      cost: 20500,
-      sellerName: 'Shahzod Nazarov',
-      sellerPhone: '+998995554466',
-      daysAgo: 8,
-    },
-    {
-      model: 'Chevrolet Tahoe Premier',
-      year: 2022,
-      plate: 'RAQAMSIZ',
-      plateNormalized: 'RAQAMSIZ',
-      price: 65800,
-      cost: 58700,
-      sellerName: 'Shuhrat Toirov',
-      sellerPhone: '+998996665577',
-      daysAgo: 28,
-    },
-    {
-      model: 'Chevrolet Traverse High Country',
-      year: 2024,
-      plate: '10 P 494 YS',
-      plateNormalized: '10P494YS',
-      price: 47300,
-      cost: 39800,
-      sellerName: 'Javohir Mahmudov',
-      sellerPhone: '+998907776688',
-      daysAgo: 36,
-    },
-    {
-      model: 'Chevrolet Captiva 5 Premier',
-      year: 2023,
-      plate: '80 E 838 VK',
-      plateNormalized: '80E838VK',
-      price: 25000,
-      cost: 21300,
-      sellerName: 'Sanjar Qosimov',
-      sellerPhone: '+998918887799',
-      daysAgo: 19,
-    },
-    {
-      model: 'Chevrolet Spark 4-pozitsiya Avtomat',
-      year: 2022,
-      plate: '20 A 564 KU',
-      plateNormalized: '20A564KU',
-      price: 7300,
-      cost: 6300,
-      sellerName: 'Mansur Olimov',
-      sellerPhone: '+998939998800',
-      daysAgo: 7,
-    },
-    {
-      model: 'Chevrolet Nexia 3 4-pozitsiya Avtomat',
-      year: 2021,
-      plate: '80 Y 619 HF',
-      plateNormalized: '80Y619HF',
-      price: 8600,
-      cost: 7700,
+      plate: '01D111DD',
+      plateNormalized: '01D111DD',
+      price: BigInt(7000),
+      status: 'SOLD',
       sellerName: 'Akmal Zokirov',
-      sellerPhone: '+998941234567',
-      daysAgo: 35,
+      sellerPhone: '+998993332211',
+      createdAt: daysAgo(60),
     },
-    {
-      model: 'Kia K5 GT-Line',
-      year: 2024,
-      plate: '01 M 713 TA',
-      plateNormalized: '01M713TA',
-      price: 25400,
-      cost: 23000,
-      sellerName: 'Rustam Saidov',
-      sellerPhone: '+998972345678',
-      daysAgo: 20,
-    },
-    {
-      model: 'Kia K5 Prestige',
-      year: 2021,
-      plate: '01 X 346 DD',
-      plateNormalized: '01X346DD',
-      price: 25900,
-      cost: 22400,
-      sellerName: 'Azizbek Karimov',
-      sellerPhone: '+998901112233',
-      daysAgo: 5,
-    },
-    {
-      model: 'Kia Sonet Style',
-      year: 2024,
-      plate: '20 T 775 VG',
-      plateNormalized: '20T775VG',
-      price: 15900,
-      cost: 13800,
-      sellerName: 'Sardor Aliyev',
-      sellerPhone: '+998902223344',
-      daysAgo: 39,
-    },
-    {
-      model: 'Kia Sonet Prestige',
-      year: 2024,
-      plate: '25 H 652 LP',
-      plateNormalized: '25H652LP',
-      price: 18600,
-      cost: 16400,
-      sellerName: 'Jamshid Rahimov',
-      sellerPhone: '+998903334455',
-      daysAgo: 29,
-    },
-    {
-      model: 'Kia Seltos Luxe',
-      year: 2024,
-      plate: '60 J 223 JD',
-      plateNormalized: '60J223JD',
-      price: 22600,
-      cost: 18600,
-      sellerName: 'Bobur Mansurov',
-      sellerPhone: '+998914445566',
-      daysAgo: 36,
-    },
-    {
-      model: 'Kia Sportage X-Line',
-      year: 2022,
-      plate: '75 A 325 DZ',
-      plateNormalized: '75A325DZ',
-      price: 29100,
-      cost: 24500,
-      sellerName: 'Dilshod Qodirov',
-      sellerPhone: '+998915556677',
-      daysAgo: 3,
-    },
-    {
-      model: 'Kia K8 Signature',
-      year: 2023,
-      plate: '10 J 626 KT',
-      plateNormalized: '10J626KT',
-      price: 43900,
-      cost: 38200,
-      sellerName: 'Farrux Usmonov',
-      sellerPhone: '+998936667788',
-      daysAgo: 37,
-    },
-    {
-      model: 'Kia Carnival Prestige',
-      year: 2024,
-      plate: '60 T 348 RH',
-      plateNormalized: '60T348RH',
-      price: 47400,
-      cost: 39300,
-      sellerName: 'Otabek Rustamov',
-      sellerPhone: '+998937778899',
-      daysAgo: 28,
-    },
-    {
-      model: 'Hyundai Elantra Elegance',
-      year: 2023,
-      plate: '50 S 520 BZ',
-      plateNormalized: '50S520BZ',
-      price: 22600,
-      cost: 18800,
-      sellerName: 'Jasur Mirzayev',
-      sellerPhone: '+998948889900',
-      daysAgo: 26,
-    },
-    {
-      model: 'Hyundai Sonata Style',
-      year: 2023,
-      plate: '90 E 982 JH',
-      plateNormalized: '90E982JH',
-      price: 24200,
-      cost: 21000,
-      sellerName: 'Bekzod Normatov',
-      sellerPhone: '+998949990011',
-      daysAgo: 9,
-    },
-    {
-      model: 'Hyundai Tucson Dynamic',
-      year: 2023,
-      plate: '20 S 385 JD',
-      plateNormalized: '20S385JD',
-      price: 31900,
-      cost: 28500,
-      sellerName: 'Ulugbek Ergashev',
-      sellerPhone: '+998971110022',
-      daysAgo: 36,
-    },
-    {
-      model: 'Hyundai Santa Fe Calligraphy',
-      year: 2022,
-      plate: '01 V 767 AD',
-      plateNormalized: '01V767AD',
-      price: 41000,
-      cost: 34200,
-      sellerName: 'Sherzod Yoqubov',
-      sellerPhone: '+998972221133',
-      daysAgo: 32,
-    },
-    {
-      model: 'BYD Song Plus DM-i Flagship',
-      year: 2024,
-      plate: '25 P 985 BG',
-      plateNormalized: '25P985BG',
-      price: 27600,
-      cost: 22600,
-      sellerName: 'Umid Xoliqov',
-      sellerPhone: '+998973332244',
-      daysAgo: 25,
-    },
-    {
-      model: 'BYD Song Plus Champion 520km',
-      year: 2024,
-      plate: '90 S 903 LR',
-      plateNormalized: '90S903LR',
-      price: 31000,
-      cost: 28100,
-      sellerName: 'Ilhom Ahmedov',
-      sellerPhone: '+998994443355',
-      daysAgo: 36,
-    },
-    {
-      model: 'BYD Chazor Champion Edition',
-      year: 2024,
-      plate: '20 L 294 HB',
-      plateNormalized: '20L294HB',
-      price: 17900,
-      cost: 15900,
-      sellerName: 'Shahzod Nazarov',
-      sellerPhone: '+998995554466',
-      daysAgo: 4,
-    },
-    {
-      model: 'BYD Han EV Executive',
-      year: 2022,
-      plate: '75 U 588 UG',
-      plateNormalized: '75U588UG',
-      price: 39800,
-      cost: 36100,
-      sellerName: 'Shuhrat Toirov',
-      sellerPhone: '+998996665577',
-      daysAgo: 6,
-    },
-    {
-      model: 'Chery Tiggo 7 Pro Premium',
-      year: 2022,
-      plate: '10 D 709 JP',
-      plateNormalized: '10D709JP',
-      price: 20600,
-      cost: 18600,
-      sellerName: 'Javohir Mahmudov',
-      sellerPhone: '+998907776688',
-      daysAgo: 37,
-    },
-    {
-      model: 'Chery Arrizo 6 Pro',
-      year: 2023,
-      plate: '75 B 708 YD',
-      plateNormalized: '75B708YD',
-      price: 19400,
-      cost: 17100,
-      sellerName: 'Sanjar Qosimov',
-      sellerPhone: '+998918887799',
-      daysAgo: 37,
-    },
-    {
-      model: 'Geely Monjaro Flagship',
-      year: 2024,
-      plate: '30 M 309 JK',
-      plateNormalized: '30M309JK',
-      price: 37800,
-      cost: 31400,
-      sellerName: 'Mansur Olimov',
-      sellerPhone: '+998939998800',
-      daysAgo: 42,
-    },
-    {
-      model: 'Jetour Dashing Comfort',
-      year: 2024,
-      plate: 'RAQAMSIZ',
-      plateNormalized: 'RAQAMSIZ',
-      price: 21700,
-      cost: 18400,
-      sellerName: 'Akmal Zokirov',
-      sellerPhone: '+998941234567',
-      daysAgo: 5,
-    },
-    {
-      model: 'Li Auto L7 Max',
-      year: 2023,
-      plate: '60 X 736 ED',
-      plateNormalized: '60X736ED',
-      price: 53000,
-      cost: 44500,
-      sellerName: 'Rustam Saidov',
-      sellerPhone: '+998972345678',
-      daysAgo: 17,
-    },
-    {
-      model: 'Chevrolet Cobalt Style',
-      year: 2022,
-      plate: '40 J 170 NL',
-      plateNormalized: '40J170NL',
-      price: 11600,
-      cost: 10000,
-      sellerName: 'Azizbek Karimov',
-      sellerPhone: '+998901112233',
-      daysAgo: 35,
-    },
-    {
-      model: 'Chevrolet Cobalt LTZ',
-      year: 2022,
-      plate: '75 Z 926 UA',
-      plateNormalized: '75Z926UA',
-      price: 11500,
-      cost: 9800,
-      sellerName: 'Sardor Aliyev',
-      sellerPhone: '+998902223344',
-      daysAgo: 43,
-    },
-    {
-      model: 'Chevrolet Cobalt GS',
-      year: 2023,
-      plate: '20 E 370 EV',
-      plateNormalized: '20E370EV',
-      price: 12200,
-      cost: 10300,
-      sellerName: 'Jamshid Rahimov',
-      sellerPhone: '+998903334455',
-      daysAgo: 39,
-    },
-    {
-      model: 'Chevrolet Gentra 3-pozitsiya Elegant',
-      year: 2022,
-      plate: '85 H 451 ZK',
-      plateNormalized: '85H451ZK',
-      price: 13400,
-      cost: 11500,
-      sellerName: 'Bobur Mansurov',
-      sellerPhone: '+998914445566',
-      daysAgo: 4,
-    },
-    {
-      model: 'Chevrolet Gentra Black Edition',
-      year: 2022,
-      plate: '80 K 533 BA',
-      plateNormalized: '80K533BA',
-      price: 13700,
-      cost: 12200,
-      sellerName: 'Dilshod Qodirov',
-      sellerPhone: '+998915556677',
-      daysAgo: 41,
-    },
-    {
-      model: 'Chevrolet Tracker 2 Premier',
-      year: 2024,
-      plate: '20 S 859 VR',
-      plateNormalized: '20S859VR',
-      price: 18300,
-      cost: 15000,
-      sellerName: 'Farrux Usmonov',
-      sellerPhone: '+998936667788',
-      daysAgo: 5,
-    },
-    {
-      model: 'Chevrolet Tracker 2 Redline',
-      year: 2023,
-      plate: '70 N 136 XV',
-      plateNormalized: '70N136XV',
-      price: 18000,
-      cost: 15400,
-      sellerName: 'Otabek Rustamov',
-      sellerPhone: '+998937778899',
-      daysAgo: 3,
-    },
-    {
-      model: 'Chevrolet Tracker 2 RS',
-      year: 2024,
-      plate: '40 B 915 NH',
-      plateNormalized: '40B915NH',
-      price: 20600,
-      cost: 17400,
-      sellerName: 'Jasur Mirzayev',
-      sellerPhone: '+998948889900',
-      daysAgo: 7,
-    },
-    {
-      model: 'Chevrolet Onix Premier 1',
-      year: 2024,
-      plate: '90 R 673 YF',
-      plateNormalized: '90R673YF',
-      price: 14200,
-      cost: 12800,
-      sellerName: 'Bekzod Normatov',
-      sellerPhone: '+998949990011',
-      daysAgo: 12,
-    },
-    {
-      model: 'Chevrolet Onix Premier 2 Redline',
-      year: 2024,
-      plate: '01 M 283 RJ',
-      plateNormalized: '01M283RJ',
-      price: 15500,
-      cost: 13000,
-      sellerName: 'Ulugbek Ergashev',
-      sellerPhone: '+998971110022',
-      daysAgo: 45,
-    },
-    {
-      model: 'Chevrolet Damas D1',
-      year: 2021,
-      plate: '50 B 993 TJ',
-      plateNormalized: '50B993TJ',
-      price: 6800,
-      cost: 6100,
-      sellerName: 'Sherzod Yoqubov',
-      sellerPhone: '+998972221133',
-      daysAgo: 30,
-    },
-    {
-      model: 'Chevrolet Damas Deluxe',
-      year: 2023,
-      plate: '30 J 940 JA',
-      plateNormalized: '30J940JA',
-      price: 7300,
-      cost: 6200,
-      sellerName: 'Umid Xoliqov',
-      sellerPhone: '+998973332244',
-      daysAgo: 18,
-    },
-    {
-      model: 'Chevrolet Labo',
-      year: 2021,
-      plate: '90 N 385 ZU',
-      plateNormalized: '90N385ZU',
-      price: 7100,
-      cost: 6200,
-      sellerName: 'Ilhom Ahmedov',
-      sellerPhone: '+998994443355',
-      daysAgo: 35,
-    },
-    {
-      model: 'Chevrolet Malibu 2 Premier 2.0T',
-      year: 2022,
-      plate: '01 K 218 GX',
-      plateNormalized: '01K218GX',
-      price: 22200,
-      cost: 18300,
-      sellerName: 'Shahzod Nazarov',
-      sellerPhone: '+998995554466',
-      daysAgo: 39,
-    },
-    {
-      model: 'Chevrolet Tahoe Premier',
-      year: 2023,
-      plate: '40 M 846 RY',
-      plateNormalized: '40M846RY',
-      price: 73400,
-      cost: 60900,
-      sellerName: 'Shuhrat Toirov',
-      sellerPhone: '+998996665577',
-      daysAgo: 37,
-    },
-    {
-      model: 'Chevrolet Traverse High Country',
-      year: 2022,
-      plate: '30 R 145 AU',
-      plateNormalized: '30R145AU',
-      price: 47400,
-      cost: 41800,
-      sellerName: 'Javohir Mahmudov',
-      sellerPhone: '+998907776688',
-      daysAgo: 43,
-    },
-    {
-      model: 'Chevrolet Captiva 5 Premier',
-      year: 2023,
-      plate: '40 D 541 MY',
-      plateNormalized: '40D541MY',
-      price: 23300,
-      cost: 20500,
-      sellerName: 'Sanjar Qosimov',
-      sellerPhone: '+998918887799',
-      daysAgo: 8,
-    },
-    {
-      model: 'Chevrolet Spark 4-pozitsiya Avtomat',
-      year: 2021,
-      plate: '70 R 416 MP',
-      plateNormalized: '70R416MP',
-      price: 7600,
-      cost: 6600,
-      sellerName: 'Mansur Olimov',
-      sellerPhone: '+998939998800',
-      daysAgo: 13,
-    },
-    {
-      model: 'Chevrolet Nexia 3 4-pozitsiya Avtomat',
-      year: 2022,
-      plate: '80 G 488 YX',
-      plateNormalized: '80G488YX',
-      price: 8400,
-      cost: 7200,
-      sellerName: 'Akmal Zokirov',
-      sellerPhone: '+998941234567',
-      daysAgo: 1,
-    },
-    {
-      model: 'Kia K5 GT-Line',
-      year: 2023,
-      plate: '30 R 315 XY',
-      plateNormalized: '30R315XY',
-      price: 28300,
-      cost: 24100,
-      sellerName: 'Rustam Saidov',
-      sellerPhone: '+998972345678',
-      daysAgo: 29,
-    },
-    {
-      model: 'Kia K5 Prestige',
-      year: 2022,
-      plate: '80 U 318 TG',
-      plateNormalized: '80U318TG',
-      price: 25500,
-      cost: 21100,
-      sellerName: 'Azizbek Karimov',
-      sellerPhone: '+998901112233',
-      daysAgo: 33,
-    },
-    {
-      model: 'Kia Sonet Style',
-      year: 2024,
-      plate: '10 J 938 LJ',
-      plateNormalized: '10J938LJ',
-      price: 17400,
-      cost: 14600,
-      sellerName: 'Sardor Aliyev',
-      sellerPhone: '+998902223344',
-      daysAgo: 2,
-    },
-    {
-      model: 'Kia Sonet Prestige',
-      year: 2024,
-      plate: 'RAQAMSIZ',
-      plateNormalized: 'RAQAMSIZ',
-      price: 17400,
-      cost: 15800,
-      sellerName: 'Jamshid Rahimov',
-      sellerPhone: '+998903334455',
-      daysAgo: 40,
-    },
-    {
-      model: 'Kia Seltos Luxe',
-      year: 2022,
-      plate: '60 Z 524 XH',
-      plateNormalized: '60Z524XH',
-      price: 22900,
-      cost: 19800,
-      sellerName: 'Bobur Mansurov',
-      sellerPhone: '+998914445566',
-      daysAgo: 16,
-    },
-    {
-      model: 'Kia Sportage X-Line',
-      year: 2022,
-      plate: '80 A 804 ER',
-      plateNormalized: '80A804ER',
-      price: 30000,
-      cost: 25000,
-      sellerName: 'Dilshod Qodirov',
-      sellerPhone: '+998915556677',
-      daysAgo: 45,
-    },
-    {
-      model: 'Kia K8 Signature',
-      year: 2024,
-      plate: '60 V 151 JE',
-      plateNormalized: '60V151JE',
-      price: 46500,
-      cost: 38600,
-      sellerName: 'Farrux Usmonov',
-      sellerPhone: '+998936667788',
-      daysAgo: 30,
-    },
-    {
-      model: 'Kia Carnival Prestige',
-      year: 2024,
-      plate: '70 Y 672 MS',
-      plateNormalized: '70Y672MS',
-      price: 53000,
-      cost: 47300,
-      sellerName: 'Otabek Rustamov',
-      sellerPhone: '+998937778899',
-      daysAgo: 33,
-    },
-    {
-      model: 'Hyundai Elantra Elegance',
-      year: 2024,
-      plate: '70 G 556 TS',
-      plateNormalized: '70G556TS',
-      price: 20600,
-      cost: 18200,
-      sellerName: 'Jasur Mirzayev',
-      sellerPhone: '+998948889900',
-      daysAgo: 41,
-    },
-    {
-      model: 'Hyundai Sonata Style',
-      year: 2023,
-      plate: '90 U 896 TZ',
-      plateNormalized: '90U896TZ',
-      price: 24500,
-      cost: 20600,
-      sellerName: 'Bekzod Normatov',
-      sellerPhone: '+998949990011',
-      daysAgo: 5,
-    },
-    {
-      model: 'Hyundai Tucson Dynamic',
-      year: 2024,
-      plate: '30 K 340 MM',
-      plateNormalized: '30K340MM',
-      price: 28100,
-      cost: 23400,
-      sellerName: 'Ulugbek Ergashev',
-      sellerPhone: '+998971110022',
-      daysAgo: 15,
-    },
-    {
-      model: 'Hyundai Santa Fe Calligraphy',
-      year: 2023,
-      plate: '85 H 256 DR',
-      plateNormalized: '85H256DR',
-      price: 42800,
-      cost: 36400,
-      sellerName: 'Sherzod Yoqubov',
-      sellerPhone: '+998972221133',
-      daysAgo: 30,
-    },
-    {
-      model: 'BYD Song Plus DM-i Flagship',
-      year: 2024,
-      plate: '01 R 311 PX',
-      plateNormalized: '01R311PX',
-      price: 29400,
-      cost: 24200,
-      sellerName: 'Umid Xoliqov',
-      sellerPhone: '+998973332244',
-      daysAgo: 37,
-    },
-    {
-      model: 'BYD Song Plus Champion 520km',
-      year: 2024,
-      plate: '60 N 106 LP',
-      plateNormalized: '60N106LP',
-      price: 29400,
-      cost: 25600,
-      sellerName: 'Ilhom Ahmedov',
-      sellerPhone: '+998994443355',
-      daysAgo: 35,
-    },
-    {
-      model: 'BYD Chazor Champion Edition',
-      year: 2023,
-      plate: '60 K 324 RT',
-      plateNormalized: '60K324RT',
-      price: 17800,
-      cost: 15200,
-      sellerName: 'Shahzod Nazarov',
-      sellerPhone: '+998995554466',
-      daysAgo: 43,
-    },
-    {
-      model: 'BYD Han EV Executive',
-      year: 2024,
-      plate: '90 G 514 SF',
-      plateNormalized: '90G514SF',
-      price: 45900,
-      cost: 39800,
-      sellerName: 'Shuhrat Toirov',
-      sellerPhone: '+998996665577',
-      daysAgo: 26,
-    },
-    {
-      model: 'Chery Tiggo 7 Pro Premium',
-      year: 2024,
-      plate: '75 A 778 DZ',
-      plateNormalized: '75A778DZ',
-      price: 22300,
-      cost: 18600,
-      sellerName: 'Javohir Mahmudov',
-      sellerPhone: '+998907776688',
-      daysAgo: 30,
-    },
-    {
-      model: 'Chery Arrizo 6 Pro',
-      year: 2023,
-      plate: '01 P 366 MH',
-      plateNormalized: '01P366MH',
-      price: 19700,
-      cost: 16700,
-      sellerName: 'Sanjar Qosimov',
-      sellerPhone: '+998918887799',
-      daysAgo: 25,
-    },
-    {
-      model: 'Geely Monjaro Flagship',
-      year: 2024,
-      plate: '90 R 951 KD',
-      plateNormalized: '90R951KD',
-      price: 38600,
-      cost: 31800,
-      sellerName: 'Mansur Olimov',
-      sellerPhone: '+998939998800',
-      daysAgo: 35,
-    },
-    {
-      model: 'Jetour Dashing Comfort',
-      year: 2023,
-      plate: '40 Z 329 DZ',
-      plateNormalized: '40Z329DZ',
-      price: 19400,
-      cost: 17300,
-      sellerName: 'Akmal Zokirov',
-      sellerPhone: '+998941234567',
-      daysAgo: 16,
-    },
-    {
-      model: 'Li Auto L7 Max',
-      year: 2023,
-      plate: '01 F 736 JF',
-      plateNormalized: '01F736JF',
-      price: 52300,
-      cost: 46100,
-      sellerName: 'Rustam Saidov',
-      sellerPhone: '+998972345678',
-      daysAgo: 37,
-    },
-    {
-      model: 'Chevrolet Cobalt Style',
-      year: 2022,
-      plate: '60 K 816 NG',
-      plateNormalized: '60K816NG',
-      price: 12800,
-      cost: 11200,
-      sellerName: 'Azizbek Karimov',
-      sellerPhone: '+998901112233',
-      daysAgo: 8,
-    },
-    {
-      model: 'Chevrolet Cobalt LTZ',
-      year: 2021,
-      plate: '30 X 210 AL',
-      plateNormalized: '30X210AL',
-      price: 11500,
-      cost: 10200,
-      sellerName: 'Sardor Aliyev',
-      sellerPhone: '+998902223344',
-      daysAgo: 25,
-    },
-    {
-      model: 'Chevrolet Cobalt GS',
-      year: 2024,
-      plate: '85 D 303 XZ',
-      plateNormalized: '85D303XZ',
-      price: 12500,
-      cost: 10300,
-      sellerName: 'Jamshid Rahimov',
-      sellerPhone: '+998903334455',
-      daysAgo: 20,
-    },
-    {
-      model: 'Chevrolet Gentra 3-pozitsiya Elegant',
-      year: 2021,
-      plate: '90 B 679 NV',
-      plateNormalized: '90B679NV',
-      price: 13100,
-      cost: 11500,
-      sellerName: 'Bobur Mansurov',
-      sellerPhone: '+998914445566',
-      daysAgo: 5,
-    },
-    {
-      model: 'Chevrolet Gentra Black Edition',
-      year: 2024,
-      plate: '80 A 449 RT',
-      plateNormalized: '80A449RT',
-      price: 13100,
-      cost: 11300,
-      sellerName: 'Dilshod Qodirov',
-      sellerPhone: '+998915556677',
-      daysAgo: 24,
-    },
-    {
-      model: 'Chevrolet Tracker 2 Premier',
-      year: 2024,
-      plate: 'RAQAMSIZ',
-      plateNormalized: 'RAQAMSIZ',
-      price: 18700,
-      cost: 15600,
-      sellerName: 'Farrux Usmonov',
-      sellerPhone: '+998936667788',
-      daysAgo: 12,
-    },
-    {
-      model: 'Chevrolet Tracker 2 Redline',
-      year: 2024,
-      plate: '75 V 927 TS',
-      plateNormalized: '75V927TS',
-      price: 18800,
-      cost: 16800,
-      sellerName: 'Otabek Rustamov',
-      sellerPhone: '+998937778899',
-      daysAgo: 38,
-    },
-    {
-      model: 'Chevrolet Tracker 2 RS',
-      year: 2024,
-      plate: '40 J 972 DK',
-      plateNormalized: '40J972DK',
-      price: 20000,
-      cost: 16800,
-      sellerName: 'Jasur Mirzayev',
-      sellerPhone: '+998948889900',
-      daysAgo: 30,
-    },
-    {
-      model: 'Chevrolet Onix Premier 1',
-      year: 2024,
-      plate: '40 T 129 MG',
-      plateNormalized: '40T129MG',
-      price: 14900,
-      cost: 12500,
-      sellerName: 'Bekzod Normatov',
-      sellerPhone: '+998949990011',
-      daysAgo: 17,
-    },
-    {
-      model: 'Chevrolet Onix Premier 2 Redline',
-      year: 2024,
-      plate: '30 K 710 VA',
-      plateNormalized: '30K710VA',
-      price: 16200,
-      cost: 14600,
-      sellerName: 'Ulugbek Ergashev',
-      sellerPhone: '+998971110022',
-      daysAgo: 6,
-    },
-    {
-      model: 'Chevrolet Damas D1',
-      year: 2022,
-      plate: '85 T 516 VJ',
-      plateNormalized: '85T516VJ',
-      price: 7500,
-      cost: 6600,
-      sellerName: 'Sherzod Yoqubov',
-      sellerPhone: '+998972221133',
-      daysAgo: 32,
-    },
-    {
-      model: 'Chevrolet Damas Deluxe',
-      year: 2023,
-      plate: '90 D 117 LJ',
-      plateNormalized: '90D117LJ',
-      price: 7900,
-      cost: 7000,
-      sellerName: 'Umid Xoliqov',
-      sellerPhone: '+998973332244',
-      daysAgo: 20,
-    },
-    {
-      model: 'Chevrolet Labo',
-      year: 2023,
-      plate: '60 U 666 NR',
-      plateNormalized: '60U666NR',
-      price: 7600,
-      cost: 6600,
-      sellerName: 'Ilhom Ahmedov',
-      sellerPhone: '+998994443355',
-      daysAgo: 23,
-    },
-    {
-      model: 'Chevrolet Malibu 2 Premier 2.0T',
-      year: 2023,
-      plate: '30 K 413 JE',
-      plateNormalized: '30K413JE',
-      price: 24600,
-      cost: 20600,
-      sellerName: 'Shahzod Nazarov',
-      sellerPhone: '+998995554466',
-      daysAgo: 8,
-    },
-    {
-      model: 'Chevrolet Tahoe Premier',
-      year: 2024,
-      plate: '70 G 880 HH',
-      plateNormalized: '70G880HH',
-      price: 72800,
-      cost: 61500,
-      sellerName: 'Shuhrat Toirov',
-      sellerPhone: '+998996665577',
-      daysAgo: 38,
-    },
-    {
-      model: 'Chevrolet Traverse High Country',
-      year: 2024,
-      plate: '75 E 389 HL',
-      plateNormalized: '75E389HL',
-      price: 44100,
-      cost: 37600,
-      sellerName: 'Javohir Mahmudov',
-      sellerPhone: '+998907776688',
-      daysAgo: 20,
-    },
-    {
-      model: 'Chevrolet Captiva 5 Premier',
-      year: 2023,
-      plate: '85 F 646 KB',
-      plateNormalized: '85F646KB',
-      price: 21900,
-      cost: 19000,
-      sellerName: 'Sanjar Qosimov',
-      sellerPhone: '+998918887799',
-      daysAgo: 45,
-    },
-    {
-      model: 'Chevrolet Spark 4-pozitsiya Avtomat',
-      year: 2020,
-      plate: '80 T 989 EA',
-      plateNormalized: '80T989EA',
-      price: 8300,
-      cost: 7000,
-      sellerName: 'Mansur Olimov',
-      sellerPhone: '+998939998800',
-      daysAgo: 31,
-    },
-    {
-      model: 'Chevrolet Nexia 3 4-pozitsiya Avtomat',
-      year: 2022,
-      plate: '40 B 288 KT',
-      plateNormalized: '40B288KT',
-      price: 7900,
-      cost: 7100,
-      sellerName: 'Akmal Zokirov',
-      sellerPhone: '+998941234567',
-      daysAgo: 26,
-    },
-    {
-      model: 'Kia K5 GT-Line',
-      year: 2023,
-      plate: '10 Z 690 BF',
-      plateNormalized: '10Z690BF',
-      price: 25600,
-      cost: 22900,
-      sellerName: 'Rustam Saidov',
-      sellerPhone: '+998972345678',
-      daysAgo: 20,
-    },
-  ];
-
-  for (const sc of stockCars) {
-    const c = await prisma.car.create({
-      data: {
-        dealershipId: dealership.id,
-        model: sc.model,
-        year: sc.year,
-        plate: sc.plate,
-        plateNormalized: sc.plateNormalized,
-        status: 'STOCK',
-        price: BigInt(sc.price),
-        sellerName: sc.sellerName,
-        sellerPhone: sc.sellerPhone,
-        createdAt: daysAgo(sc.daysAgo),
-      },
-    });
-
-    await prisma.carExpense.create({
-      data: {
-        dealershipId: dealership.id,
-        carId: c.id,
-        date: daysAgo(sc.daysAgo),
-        title: 'Mashina olingan narxi',
-        amount: BigInt(sc.cost),
-      },
-    });
-  }
-
-  // Update dealership receipt counter
-  await prisma.dealership.update({
-    where: { id: dealership.id },
-    data: { receiptCounter },
   });
 
-  console.log(`>> [SEED] Barcha mock ma'lumotlar muvaffaqiyatli yuklandi!`);
+  await prisma.carExpense.create({
+    data: {
+      dealershipId: dealership.id,
+      carId: carNexia.id,
+      title: 'Mashina sotib olingan narxi',
+      amount: BigInt(6300),
+      date: daysAgo(60),
+    },
+  });
+
+  const saleNexia = await prisma.sale.create({
+    data: {
+      dealershipId: dealership.id,
+      carId: carNexia.id,
+      buyerName: 'Otabek Rustamov',
+      buyerPhone: '+998903334455',
+      type: 'PLAN',
+      saleDate: daysAgo(60),
+      price: BigInt(7000),
+      downPayment: BigInt(2000),
+      actualDownPayment: BigInt(2000),
+      financed: BigInt(5000),
+      months: 10,
+      monthlyPayment: BigInt(500),
+      lastPayment: BigInt(500),
+      firstDueDate: daysAgo(30),
+      status: 'ACTIVE',
+      currency: 'USD',
+      promiseDate: daysFromNow(2),
+      promiseNote: 'Oylik maosh chiqishi bilan to‘layman',
+      createdAt: daysAgo(60),
+    },
+  });
+
+  await prisma.payment.create({
+    data: {
+      dealershipId: dealership.id,
+      saleId: saleNexia.id,
+      amount: BigInt(2000),
+      kind: 'DOWN',
+      method: 'CASH',
+      receiptNumber: 'KVT-000002',
+      date: daysAgo(60),
+      note: 'Boshlang‘ich to‘lov',
+      currency: 'USD',
+      createdAt: daysAgo(60),
+    },
+  });
+
   console.log(
-    `>> [SEED] - Jami nasiya shartnomalari (kechikkan va qisman to'langan): 6 ta`,
+    '>> [SEED] 4. Nexia 3 (7 000 $) — Nasiyaga sotilgan (Qarzdorlikda, 30 kun kechikkan).',
   );
+
+  // 5. Damas — 6 000 $ (Nasiyaga sotilgan, o‘z vaqtida to‘lov qilinyapti)
+  const carDamas = await prisma.car.create({
+    data: {
+      dealershipId: dealership.id,
+      model: 'Chevrolet Damas',
+      year: 2022,
+      plate: '01E222EE',
+      plateNormalized: '01E222EE',
+      price: BigInt(6000),
+      status: 'SOLD',
+      sellerName: 'Sobir Norov',
+      sellerPhone: '+998944445566',
+      createdAt: daysAgo(45),
+    },
+  });
+
+  await prisma.carExpense.create({
+    data: {
+      dealershipId: dealership.id,
+      carId: carDamas.id,
+      title: 'Mashina sotib olingan narxi',
+      amount: BigInt(5400),
+      date: daysAgo(45),
+    },
+  });
+
+  const saleDamas = await prisma.sale.create({
+    data: {
+      dealershipId: dealership.id,
+      carId: carDamas.id,
+      buyerName: 'Sardor Qodirov',
+      buyerPhone: '+998905556677',
+      type: 'PLAN',
+      saleDate: daysAgo(45),
+      price: BigInt(6000),
+      downPayment: BigInt(1000),
+      actualDownPayment: BigInt(1000),
+      financed: BigInt(5000),
+      months: 10,
+      monthlyPayment: BigInt(500),
+      lastPayment: BigInt(500),
+      firstDueDate: daysAgo(15),
+      status: 'ACTIVE',
+      currency: 'USD',
+      note: 'O‘z vaqtida to‘lanayotgan faol shartnoma',
+      createdAt: daysAgo(45),
+    },
+  });
+
+  await prisma.payment.create({
+    data: {
+      dealershipId: dealership.id,
+      saleId: saleDamas.id,
+      amount: BigInt(1000),
+      kind: 'DOWN',
+      method: 'CASH',
+      receiptNumber: 'KVT-000003',
+      date: daysAgo(45),
+      note: 'Boshlang‘ich to‘lov',
+      currency: 'USD',
+      createdAt: daysAgo(45),
+    },
+  });
+
+  await prisma.payment.create({
+    data: {
+      dealershipId: dealership.id,
+      saleId: saleDamas.id,
+      amount: BigInt(500),
+      kind: 'INSTALLMENT',
+      method: 'CASH',
+      receiptNumber: 'KVT-000004',
+      date: daysAgo(15),
+      note: '1-oy to‘lovi',
+      currency: 'USD',
+      createdAt: daysAgo(15),
+    },
+  });
+
   console.log(
-    `>> [SEED] - Ombordagi mashinalar (Stock): ${stockCars.length} ta`,
+    '>> [SEED] 5. Damas (6 000 $) — Nasiyaga sotilgan (To‘lov rejasi bo‘yicha to‘lanmoqda).',
   );
+
+  console.log('\n=== [SEED] Muvaffaqiyatli yakunlandi! ===');
+  console.log('Bitta diler: +998914887070 (Parol: 7070)');
+  console.log('Jami mashinalar: 5 ta');
+  console.log(' - Omborda: 2 ta (Onix 12 000 $, Cobalt 10 000 $)');
   console.log(
-    `>> [SEED] - Kvitansiyalar hisoblagichi (KVT): ${receiptCounter} ta`,
+    ' - Sotilgan: 3 ta (Gentra naqd yopilgan, Nexia 3 qarzdorlikda, Damas to‘lanmoqda)',
   );
 }
 
 main()
   .catch((e) => {
-    console.error('>> [SEED Error]:', e);
+    console.error('Seed xatosi:', e);
     process.exit(1);
   })
   .finally(async () => {

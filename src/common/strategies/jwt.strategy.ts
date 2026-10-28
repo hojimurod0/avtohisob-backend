@@ -41,6 +41,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       });
     }
 
+    // Parol almashgandan oldin berilgan token — boshqa qurilmalardagi eski sessiyalar yopiladi.
+    const issuedAt = Number((payload as any)?.iat || 0);
+    if (
+      dealership.passwordChangedAt &&
+      issuedAt < Math.floor(dealership.passwordChangedAt.getTime() / 1000)
+    ) {
+      throw new UnauthorizedException({
+        code: 'SESSION_REVOKED',
+        message: 'Parol oʻzgartirilgan. Iltimos, qayta tizimga kiring',
+      });
+    }
+
     return {
       id: dealership.id,
       dealershipId: dealership.id,

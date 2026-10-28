@@ -37,6 +37,15 @@ import {
 } from '../../common/helpers/format.helper.js';
 import { UpdatePassportDto } from './dto/update-passport.dto.js';
 
+/** JPEG / PNG / WebP ni fayl boshidagi imzodan aniqlaydi; boshqa narsa — null. */
+function detectImageMime(buf?: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
 @Injectable()
 export class SalesService {
   private readonly logger = new Logger(SalesService.name);
@@ -276,6 +285,28 @@ export class SalesService {
         throw new BadRequestException({
           code: 'INVALID_MONTHS',
           message: 'Nasiya muddati 1 dan 120 oygacha boʻlishi kerak',
+        });
+      }
+    }
+    // Sana va summalar bir-biriga zid bo'lmasin: aks holda qarz, jadval va kechikish noto'g'ri chiqadi.
+    if (dto.sale_date > todayStr) {
+      throw new UnprocessableEntityException({
+        code: 'SALE_DATE_IN_FUTURE',
+        message: 'Sotuv sanasi kelajakda boʻlishi mumkin emas',
+      });
+    }
+    if (isPlan) {
+      const actualDown = dto.actual_down_payment;
+      if (actualDown !== null && actualDown !== undefined && Number(actualDown) > downPayment) {
+        throw new UnprocessableEntityException({
+          code: 'ACTUAL_DOWN_EXCEEDS_DOWN',
+          message: 'Amalda olingan boshlangʻich toʻlov kelishilganidan koʻp boʻlishi mumkin emas',
+        });
+      }
+      if (dto.first_due_date && dto.first_due_date < dto.sale_date) {
+        throw new UnprocessableEntityException({
+          code: 'FIRST_DUE_DATE_BEFORE_SALE',
+          message: 'Birinchi toʻlov sanasi sotuv sanasidan oldin boʻlishi mumkin emas',
         });
       }
     }
@@ -754,6 +785,7 @@ export class SalesService {
         car: true,
         dealership: true,
         payments: true,
+        schedules: { orderBy: { number: 'asc' } },
       },
     });
 
@@ -842,6 +874,7 @@ export class SalesService {
       include: {
         car: true,
         payments: { orderBy: { createdAt: 'desc' } },
+        schedules: { orderBy: { number: 'asc' } },
       },
     });
 
@@ -868,6 +901,7 @@ export class SalesService {
       include: {
         car: true,
         payments: { orderBy: { createdAt: 'desc' } },
+        schedules: { orderBy: { number: 'asc' } },
       },
     });
 
@@ -897,10 +931,11 @@ export class SalesService {
       });
     }
 
-    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+    // Tur klient yuborgan MIME ga emas, faylning o'ziga (birinchi baytlariga) qarab aniqlanadi.
+    const detectedMime = detectImageMime(file.buffer);
     const maxSizeBytes = 8 * 1024 * 1024;
 
-    if (!allowedMimes.includes(file.mimetype) || file.size > maxSizeBytes) {
+    if (!detectedMime || file.size > maxSizeBytes) {
       throw new UnprocessableEntityException({
         code: 'INVALID_PASSPORT_PHOTO',
         message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
@@ -925,9 +960,12 @@ export class SalesService {
       });
     }
 
-    let ext = 'jpg';
-    if (file.mimetype === 'image/png') ext = 'png';
-    else if (file.mimetype === 'image/webp') ext = 'webp';
+    const ext =
+      detectedMime === 'image/png'
+        ? 'png'
+        : detectedMime === 'image/webp'
+          ? 'webp'
+          : 'jpg';
 
     this.deletePassportPhotoFile(dealershipId, id, 'front');
 
@@ -1051,10 +1089,11 @@ export class SalesService {
       });
     }
 
-    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+    // Tur klient yuborgan MIME ga emas, faylning o'ziga (birinchi baytlariga) qarab aniqlanadi.
+    const detectedMime = detectImageMime(file.buffer);
     const maxSizeBytes = 8 * 1024 * 1024;
 
-    if (!allowedMimes.includes(file.mimetype) || file.size > maxSizeBytes) {
+    if (!detectedMime || file.size > maxSizeBytes) {
       throw new UnprocessableEntityException({
         code: 'INVALID_PASSPORT_PHOTO',
         message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
@@ -1079,9 +1118,12 @@ export class SalesService {
       });
     }
 
-    let ext = 'jpg';
-    if (file.mimetype === 'image/png') ext = 'png';
-    else if (file.mimetype === 'image/webp') ext = 'webp';
+    const ext =
+      detectedMime === 'image/png'
+        ? 'png'
+        : detectedMime === 'image/webp'
+          ? 'webp'
+          : 'jpg';
 
     this.deletePassportPhotoFile(dealershipId, id, 'back');
 

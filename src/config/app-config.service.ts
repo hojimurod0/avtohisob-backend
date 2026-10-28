@@ -75,16 +75,46 @@ export class AppConfigService {
     };
 
     // 3. JWT Configuration
-    const accessSecret =
-      process.env.JWT_ACCESS_TOKEN_SECRET_KEY?.trim() ||
+    // Kodga yozilgan zaxira kalitlar faqat lokal ishlab chiqish uchun. Production'da ular hammaga ma'lum
+    // bo'lgani uchun ishlatilmaydi — kalit berilmasa yoki zaxirasi bilan bir xil bo'lsa, server ishga tushmaydi.
+    const DEV_ACCESS_SECRET =
       'avto_diller_super_secure_access_token_secret_key_2026_xyz';
+    const DEV_REFRESH_SECRET =
+      'avto_diller_super_secure_refresh_token_secret_key_2026_abc';
+    const requireSecret = (name: string, devFallback: string): string => {
+      const value = process.env[name]?.trim();
+      if (!isProd) return value || devFallback;
+      if (
+        !value ||
+        value.length < 32 ||
+        value === DEV_ACCESS_SECRET ||
+        value === DEV_REFRESH_SECRET
+      ) {
+        throw new Error(
+          `${name} production uchun yaroqsiz: kamida 32 belgili yangi tasodifiy qiymat bering ` +
+            `(masalan: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))")`,
+        );
+      }
+      return value;
+    };
+
+    const accessSecret = requireSecret(
+      'JWT_ACCESS_TOKEN_SECRET_KEY',
+      DEV_ACCESS_SECRET,
+    );
 
     const accessExpiresIn =
       process.env.JWT_ACCESS_TOKEN_EXPIRES_IN?.trim() || '1d';
 
-    const refreshSecret =
-      process.env.JWT_REFRESH_TOKEN_SECRET_KEY?.trim() ||
-      'avto_diller_super_secure_refresh_token_secret_key_2026_abc';
+    const refreshSecret = requireSecret(
+      'JWT_REFRESH_TOKEN_SECRET_KEY',
+      DEV_REFRESH_SECRET,
+    );
+    if (isProd && refreshSecret === accessSecret) {
+      throw new Error(
+        'JWT_REFRESH_TOKEN_SECRET_KEY va JWT_ACCESS_TOKEN_SECRET_KEY har xil bo‘lishi kerak',
+      );
+    }
 
     const refreshExpiresIn =
       process.env.JWT_REFRESH_TOKEN_EXPIRES_IN?.trim() || '30d';

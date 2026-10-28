@@ -16,6 +16,14 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 
+/** To'lov tranzaksiyasi: qator qulfi va qulf ostidagi qayta tekshiruv uchun standart soxta qiymatlar. */
+const withTx = (prisma: any, tx: any) => ({
+  $queryRaw: vi.fn().mockResolvedValue([]),
+  ...tx,
+  sale: { findUniqueOrThrow: vi.fn(() => prisma.sale.findFirst()), ...tx.sale },
+  payment: { findFirst: vi.fn().mockResolvedValue(null), ...tx.payment },
+});
+
 describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
   describe('1. Sahifalash (Pagination) limit 500 gacha', () => {
     it('limit=500 validatsiyadan muvaffaqiyatli o‘tadi', async () => {
@@ -143,7 +151,7 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
       mockPrisma.payment.findFirst.mockResolvedValue(null);
 
       mockPrisma.$transaction.mockImplementation(async (callback: any) => {
-        return callback({
+        return callback(withTx(mockPrisma, {
           dealership: {
             update: vi.fn().mockResolvedValue({ receiptCounter: 2 }),
           },
@@ -163,7 +171,7 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
           auditLog: {
             create: vi.fn().mockResolvedValue({}),
           },
-        });
+        }));
       });
 
       mockPrisma.deviceToken.findMany.mockResolvedValue([
@@ -204,7 +212,7 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
       mockPrisma.payment.findMany.mockResolvedValue([]);
 
       mockPrisma.$transaction.mockImplementation(async (callback: any) => {
-        return callback({
+        return callback(withTx(mockPrisma, {
           sale: {
             update: vi.fn().mockResolvedValue({}),
           },
@@ -227,7 +235,7 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
           auditLog: {
             create: vi.fn().mockResolvedValue({}),
           },
-        });
+        }));
       });
 
       mockPrisma.deviceToken.findMany.mockResolvedValue([

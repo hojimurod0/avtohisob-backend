@@ -3,7 +3,6 @@ import {
   IsArray,
   IsInt,
   IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -11,6 +10,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { IsMoney } from '../../../common/decorators/money.decorator.js';
 import { ScheduleRowDto } from './create-sale.dto.js';
 
 export class LegacyCarDto {
@@ -33,9 +33,7 @@ export class LegacyCarDto {
 
   @ApiProperty({ example: 15000, description: 'Mashina narxi ($)' })
   @IsNotEmpty()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(1)
+  @IsMoney(1)
   price!: number;
 
   @ApiPropertyOptional({ example: 'Azizbek', description: 'Sotuvchi ismi' })
@@ -81,16 +79,12 @@ export class LegacySaleDetailsDto {
 
   @ApiProperty({ example: 15000, description: 'Sotish narxi ($)' })
   @IsNotEmpty()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(1)
+  @IsMoney(1)
   price!: number;
 
   @ApiProperty({ example: 3000, description: 'Boshlangʻich toʻlov ($)' })
   @IsNotEmpty()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @IsMoney()
   down_payment!: number;
 
   @ApiPropertyOptional({ example: 6, description: 'Oylar soni' })

@@ -1,19 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
   IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
-  Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsMoney } from '../../../common/decorators/money.decorator.js';
 
 export class CreatePaymentDto {
   @ApiProperty({ example: 1000, description: 'Toʻlov summasi ($)' })
   @IsNotEmpty({ message: 'Summa kiritilishi shart' })
-  @Type(() => Number)
-  @IsNumber()
-  @Min(1, { message: 'Summa 0 dan katta boʻlishi kerak' })
+  @IsMoney(1)
   amount!: number;
 
   @ApiProperty({

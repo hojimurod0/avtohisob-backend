@@ -215,6 +215,19 @@ export class NotificationsService {
     };
 
     if (targetToken) {
+      // Faqat shu dilerning o'z qurilmasiga: begona FCM tokenga ixtiyoriy matn yuborib bo'lmasin.
+      const own = dealershipId
+        ? await this.prisma.deviceToken.findFirst({
+            where: { token: targetToken, dealershipId },
+            select: { id: true },
+          })
+        : null;
+      if (!own) {
+        throw new NotFoundException({
+          code: 'DEVICE_NOT_FOUND',
+          message: 'Bu qurilma sizning hisobingizga ulanmagan',
+        });
+      }
       const result = await this.firebase.sendToDevice(
         targetToken,
         testTitle,
@@ -333,6 +346,7 @@ export class NotificationsService {
       include: {
         car: true,
         payments: true,
+        schedules: { orderBy: { number: 'asc' } },
       },
     });
 

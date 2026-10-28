@@ -6,6 +6,10 @@ import {
   validatePassportPinfl,
 } from '../../common/helpers/format.helper.js';
 import { SalesService } from './sales.service.js';
+
+/** Haqiqiy JPEG imzosi bilan boshlanadigan sinov fayli (server tur ni baytlardan aniqlaydi). */
+const jpegBytes = () =>
+  Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64)]);
 import {
   UnprocessableEntityException,
   NotFoundException,
@@ -152,11 +156,23 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
       ).rejects.toThrow(UnprocessableEntityException);
     });
 
+    it('Rasm deb belgilangan, lekin aslida boshqa fayl (HTML) bo‘lsa 422 beradi', async () => {
+      const file = {
+        buffer: Buffer.from('<html><script>alert(1)</script></html>'),
+        mimetype: 'image/png',
+        size: 1000,
+      };
+
+      await expect(
+        service.uploadPassportPhoto('dealership-1', 'sale-1', file),
+      ).rejects.toThrow(UnprocessableEntityException);
+    });
+
     it('Boshqa dilerlik sotuviga rasm yuklansa 404 beradi', async () => {
       mockPrisma.sale.findFirst.mockResolvedValue(null);
 
       const file = {
-        buffer: Buffer.from('fake image'),
+        buffer: jpegBytes(),
         mimetype: 'image/jpeg',
         size: 1000,
       };
@@ -174,7 +190,7 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
       });
 
       const file = {
-        buffer: Buffer.from('fake image'),
+        buffer: jpegBytes(),
         mimetype: 'image/jpeg',
         size: 1000,
       };
@@ -193,7 +209,7 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
       mockPrisma.sale.update.mockResolvedValue({});
 
       const file = {
-        buffer: Buffer.from('fake-jpeg-bytes'),
+        buffer: jpegBytes(),
         mimetype: 'image/jpeg',
         size: 1024,
       };
@@ -262,7 +278,7 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         mockPrisma.sale.findFirst.mockResolvedValue(null);
 
         const file = {
-          buffer: Buffer.from('fake image'),
+          buffer: jpegBytes(),
           mimetype: 'image/jpeg',
           size: 1000,
         };
@@ -284,7 +300,7 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         });
 
         const file = {
-          buffer: Buffer.from('fake image'),
+          buffer: jpegBytes(),
           mimetype: 'image/jpeg',
           size: 1000,
         };
@@ -313,7 +329,7 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         });
 
         const file = {
-          buffer: Buffer.from('fake-jpeg-back-bytes'),
+          buffer: jpegBytes(),
           mimetype: 'image/jpeg',
           size: 1024,
         };
