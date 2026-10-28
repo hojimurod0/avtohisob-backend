@@ -4,7 +4,6 @@ import {
   IsBoolean,
   IsInt,
   IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
   Length,
@@ -13,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { IsMoney } from '../../../common/decorators/money.decorator.js';
 
 export class ScheduleRowDto {
   @ApiProperty({
@@ -28,9 +28,7 @@ export class ScheduleRowDto {
 
   @ApiProperty({ example: 8000, description: 'Oylik toʻlov summasi' })
   @IsNotEmpty({ message: 'Summa kiritilishi shart' })
-  @Type(() => Number)
-  @IsInt({ message: 'Summa butun son bo‘lishi kerak' })
-  @Min(1, { message: 'Summa musbat bo‘lishi kerak' })
+  @IsMoney(1)
   amount!: number;
 
   @ApiPropertyOptional({
@@ -92,9 +90,7 @@ export class CreateSaleDto {
 
   @ApiProperty({ example: 15000, description: 'Mashina narxi ($)' })
   @IsNotEmpty({ message: 'Narx kiritilishi shart' })
-  @Type(() => Number)
-  @IsNumber()
-  @Min(1, { message: 'Narx 0 dan katta boʻlishi kerak' })
+  @IsMoney(1)
   price!: number;
 
   @ApiProperty({
@@ -103,9 +99,7 @@ export class CreateSaleDto {
     required: false,
   })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @IsMoney()
   down_payment?: number;
 
   @ApiProperty({
@@ -114,7 +108,7 @@ export class CreateSaleDto {
     required: false,
   })
   @IsOptional()
-  @Type(() => Number)
+  @IsMoney()
   actual_down_payment?: number | null;
 
   @ApiProperty({

@@ -47,6 +47,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
           errors = resp.errors;
         }
       }
+
+      // Multer / express inglizcha xabar beradi — foydalanuvchiga tushunarli qilamiz.
+      if (status === HttpStatus.PAYLOAD_TOO_LARGE) {
+        errorCode = 'PAYLOAD_TOO_LARGE';
+        message =
+          'Yuborilgan maʼlumot juda katta (pasport rasmi 8 MB dan kichik boʻlishi kerak)';
+      }
     } else {
       this.logger.error(
         `Unhandled Exception on ${request.method} ${request.url}:`,

@@ -34,8 +34,12 @@ import { PaginatedSalesResponseDto } from './dto/sales-response.dto.js';
 import { UpdatePassportDto } from './dto/update-passport.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { MaintenanceGuard } from '../../common/guards/maintenance.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
+
+/** Pasport rasmi: 8 MB dan katta fayl xotiraga to'liq o'qilmasdan rad etiladi. */
+const PASSPORT_UPLOAD = { limits: { fileSize: 8 * 1024 * 1024, files: 1 } };
 
 @ApiTags('Sales (sotuv shartnomalari)')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -163,7 +167,7 @@ export class SalesController {
 
   @Post(':id/passport-photo')
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('photo'))
+  @UseInterceptors(FileInterceptor('photo', PASSPORT_UPLOAD))
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -208,7 +212,7 @@ export class SalesController {
 
   @Post(':id/passport-photo-back')
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('photo'))
+  @UseInterceptors(FileInterceptor('photo', PASSPORT_UPLOAD))
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -252,6 +256,8 @@ export class SalesController {
     return this.salesService.getPassportPhotoBack(dealershipId, id, res);
   }
 
+  @UseGuards(MaintenanceGuard)
+  @Roles('owner')
   @Post('migrate-passport')
   @ApiOperation({
     summary: 'Eski izohlardagi pasport ma‘lumotlarini ko‘chirish',
@@ -262,6 +268,8 @@ export class SalesController {
     return this.salesService.migratePassportNotes(dealershipId);
   }
 
+  @UseGuards(MaintenanceGuard)
+  @Roles('owner')
   @Post('migrate-legacy')
   @ApiOperation({
     summary: 'Eski izohlardagi avvalgi mashina va jadvallarni ko‘chirish',
@@ -272,6 +280,8 @@ export class SalesController {
     return this.salesService.migrateLegacyNotes(dealershipId);
   }
 
+  @UseGuards(MaintenanceGuard)
+  @Roles('owner')
   @Post('cleanup-test-data')
   @ApiOperation({
     summary: 'Sinov va dummy maʼlumotlarni tozalash (QA/test tozalash)',

@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsNumber, IsString, Min } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsNotEmpty, IsString } from 'class-validator';
+import { IsMoney } from '../../../common/decorators/money.decorator.js';
 
 export class CreateExpenseDto {
   @ApiProperty({ example: '2026-10-17', description: 'Xarajat sanasi (YYYY-MM-DD)' })
@@ -15,8 +15,6 @@ export class CreateExpenseDto {
 
   @ApiProperty({ example: 450000, description: 'Summa (soʻm)' })
   @IsNotEmpty({ message: 'Summa kiritilishi shart' })
-  @Type(() => Number)
-  @IsNumber()
-  @Min(1, { message: 'Summa 0 dan katta boʻlishi kerak' })
+  @IsMoney(1)
   amount!: number;
 }

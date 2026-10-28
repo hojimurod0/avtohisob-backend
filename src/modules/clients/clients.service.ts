@@ -30,6 +30,7 @@ export class ClientsService {
       },
       include: {
         car: true,
+        schedules: { orderBy: { number: 'asc' } },
         payments: {
           where: { isVoided: false },
           orderBy: { date: 'asc' },
@@ -86,6 +87,7 @@ export class ClientsService {
       },
       include: {
         car: true,
+        schedules: { orderBy: { number: 'asc' } },
         payments: {
           where: { isVoided: false },
         },

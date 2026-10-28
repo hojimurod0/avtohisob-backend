@@ -1,11 +1,13 @@
 import {
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
   UnauthorizedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
@@ -23,6 +25,9 @@ interface PhoneAttemptState {
 }
 
 export const phoneAttemptsMap = new Map<string, PhoneAttemptState>();
+
+/** Parol almashtirishda eski parolni taxmin qilishga qarshi: diler bo'yicha 5 xato → 15 daqiqa. */
+export const changePasswordAttemptsMap = new Map<string, PhoneAttemptState>();
 
 @Injectable()
 export class AuthService {
@@ -42,6 +47,16 @@ export class AuthService {
    * Yangi diler yaratish
    */
   async register(dto: RegisterDto) {
+    // Yangi dilerlarni administrator qo'shadi. Production'da ochiq ro'yxatdan o'tish yopiq
+    // (kerak bo'lsa vaqtincha ALLOW_REGISTRATION=true).
+    const isProd = (process.env.NODE_ENV || '').trim() === 'production';
+    if (isProd && (process.env.ALLOW_REGISTRATION || '').trim() !== 'true') {
+      throw new ForbiddenException({
+        code: 'REGISTRATION_DISABLED',
+        message: 'Roʻyxatdan oʻtish yopiq. Administrator bilan bogʻlaning',
+      });
+    }
+
     const phone = normalizePhone(dto.phone);
     const existing = await this.prisma.dealership.findUnique({
       where: { phone },
@@ -375,23 +390,75 @@ export class AuthService {
       });
     }
 
+    const now = Date.now();
+    const attempt = changePasswordAttemptsMap.get(dealershipId);
+    if (attempt?.lockedUntil && now < attempt.lockedUntil) {
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil((attempt.lockedUntil - now) / 60000),
+      );
+      throw new HttpException(
+        {
+          code: 'TOO_MANY_ATTEMPTS',
+          message: `Juda koʻp xato urinishlar. ${remainingMinutes} daqiqadan soʻng qayta urinib koʻring`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const isMatch = await bcrypt.compare(
       dto.old_password,
       dealership.passwordHash,
     );
     if (!isMatch) {
-      throw new UnauthorizedException({
-        code: 'INVALID_CREDENTIALS',
+      const attempts = (attempt?.lockedUntil ? 0 : attempt?.attempts || 0) + 1;
+      changePasswordAttemptsMap.set(dealershipId, {
+        attempts,
+        lockedUntil: attempts >= 5 ? now + 15 * 60 * 1000 : undefined,
+      });
+      // 401 emas: ilovalar 401 ni "sessiya tugadi" deb tushunib, foydalanuvchini tizimdan chiqaradi.
+      throw new UnprocessableEntityException({
+        code: 'INVALID_OLD_PASSWORD',
         message: 'Eski parol notoʻgʻri',
       });
     }
+    changePasswordAttemptsMap.delete(dealershipId);
 
+    // Parol va barcha sessiyalar bitta tranzaksiyada: boshqa qurilmalar qayta kirishi kerak bo'ladi,
+    // shu qurilma esa javobdagi yangi tokenlar bilan ishlashda davom etadi.
     const newHash = await bcrypt.hash(dto.new_password, 10);
-    await this.prisma.dealership.update({
-      where: { id: dealershipId },
-      data: { passwordHash: newHash },
+    const changedAt = new Date(Math.floor(now / 1000) * 1000);
+    await this.prisma.$transaction([
+      this.prisma.dealership.update({
+        where: { id: dealershipId },
+        data: { passwordHash: newHash, passwordChangedAt: changedAt },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { dealershipId, revokedAt: null },
+        data: { revokedAt: changedAt },
+      }),
+    ]);
+
+    const roleLower = String(dealership.role).toLowerCase();
+    const tokens = await this.tokenService.generateTokens({
+      sub: dealership.id,
+      phone: dealership.phone,
+      role: roleLower,
+      dealership_id: dealership.id,
+    });
+    await this.prisma.refreshToken.create({
+      data: {
+        dealershipId: dealership.id,
+        tokenHash: this.hashToken(tokens.refresh_token),
+        expiresAt: new Date(now + 30 * 24 * 60 * 60 * 1000),
+      },
     });
 
-    return { message: 'Parol muvaffaqiyatli oʻzgartirildi' };
+    return {
+      message: 'Parol muvaffaqiyatli oʻzgartirildi',
+      access_token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+      expires_in: tokens.expires_in,
+    };
   }
 }

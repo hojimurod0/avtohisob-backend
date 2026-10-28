@@ -9,6 +9,7 @@ import {
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { IsMoney } from '../../../common/decorators/money.decorator.js';
 
 export class UpdateCarDto {
   @ApiPropertyOptional({ example: 'Kia K5 GT-Line' })
@@ -31,7 +32,7 @@ export class UpdateCarDto {
 
   @ApiPropertyOptional({ example: 310000000 })
   @IsOptional()
-  @Type(() => Number)
+  @IsMoney()
   price?: number;
 
   @ApiPropertyOptional({

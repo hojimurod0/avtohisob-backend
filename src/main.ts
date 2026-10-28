@@ -8,11 +8,19 @@ import express from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
 import * as fs from 'fs';
+import { timingSafeEqual } from 'crypto';
 import { AppModule } from './app.module.js';
 import { AppConfigService } from './config/app-config.service.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+
+/** Parolni solishtirish vaqtiga qarab taxmin qilib bo'lmasin. */
+function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -57,9 +65,10 @@ async function bootstrap() {
         return callback(null, true);
       }
 
+      // Vercel: faqat shu loyihaning domeni va uning preview'lari (istalgan *.vercel.app emas).
       if (
         defaultAllowedOrigins.includes(origin) ||
-        origin.endsWith('.vercel.app')
+        /^https:\/\/avto-diler-frontend(-[a-z0-9-]+)?\.vercel\.app$/.test(origin)
       ) {
         return callback(null, true);
       }
@@ -151,13 +160,18 @@ async function bootstrap() {
 
   const document = SwaggerModule.createDocument(app, config);
 
-  // Swagger dokumentatsiyasini xavfsiz HTTP Basic Auth orqali himoyalash
-  const swaggerUser = process.env.SWAGGER_USER || 'admin';
-  const swaggerPassword = process.env.SWAGGER_PASSWORD || 'avtodiler2026';
+  // Swagger dokumentatsiyasini HTTP Basic Auth orqali himoyalash. Parol kodda yo'q:
+  // SWAGGER_PASSWORD berilmasa, production'da hujjat umuman ochilmaydi.
+  const swaggerUser = process.env.SWAGGER_USER?.trim() || 'admin';
+  const swaggerPassword = process.env.SWAGGER_PASSWORD?.trim() || '';
+  const swaggerEnabled = !isProd || swaggerPassword.length >= 12;
 
   app.use((req: any, res: any, next: () => void) => {
     const rawPath = req.originalUrl || req.url || '';
     if (rawPath.startsWith('/api/docs')) {
+      if (!swaggerEnabled) {
+        return res.status(404).send('Not Found');
+      }
       const authHeader = req.headers?.authorization;
       if (!authHeader || !authHeader.startsWith('Basic ')) {
         res.setHeader(
@@ -170,14 +184,19 @@ async function bootstrap() {
           .send('Swagger kirish uchun autentifikatsiya talab qilinadi');
       }
 
-      const credentials = Buffer.from(authHeader.split(' ')[1] || '', 'base64')
-        .toString('utf-8')
-        .split(':');
+      const decoded = Buffer.from(
+        authHeader.split(' ')[1] || '',
+        'base64',
+      ).toString('utf-8');
+      const sep = decoded.indexOf(':');
+      const user = sep >= 0 ? decoded.slice(0, sep) : decoded;
+      const pass = sep >= 0 ? decoded.slice(sep + 1) : '';
 
-      const user = credentials[0];
-      const pass = credentials[1];
-
-      if (user === swaggerUser && pass === swaggerPassword) {
+      if (
+        swaggerPassword &&
+        safeEqual(user, swaggerUser) &&
+        safeEqual(pass, swaggerPassword)
+      ) {
         return next();
       }
 
@@ -206,7 +225,13 @@ async function bootstrap() {
     `Avto Diller backend muvaffaqiyatli ishga tushdi: ${baseUrl}/api/v1`,
   );
 
-  logger.log(`Swagger API dokumentatsiyasi: ${baseUrl}/api/docs`);
+  if (swaggerEnabled) {
+    logger.log(`Swagger API dokumentatsiyasi: ${baseUrl}/api/docs`);
+  } else {
+    logger.warn(
+      'Swagger o‘chirilgan: SWAGGER_PASSWORD berilmagan (kamida 12 belgi)',
+    );
+  }
 
   logger.log(`Health check monitoring endpointi: ${baseUrl}/health`);
 }

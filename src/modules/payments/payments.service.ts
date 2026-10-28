@@ -64,7 +64,7 @@ export class PaymentsService {
 
     const sale = await this.prisma.sale.findFirst({
       where: { id: saleId, dealershipId },
-      include: { payments: true },
+      include: { payments: true, schedules: { orderBy: { number: 'asc' } } },
     });
 
     if (!sale) {
@@ -97,7 +97,7 @@ export class PaymentsService {
 
     const sale = await this.prisma.sale.findFirst({
       where: { id: saleId, dealershipId },
-      include: { payments: true, car: true },
+      include: { payments: true, car: true, schedules: { orderBy: { number: 'asc' } } },
     });
 
     if (!sale) {
@@ -179,6 +179,43 @@ export class PaymentsService {
     const methodUpper = (dto.method?.toUpperCase() || 'CASH') as any;
 
     const result = await this.prisma.$transaction(async (tx) => {
+      // 0. Shu shartnoma bo'yicha to'lovlar navbat bilan yoziladi (qator qulfi): bir vaqtda kelgan ikki so'rov
+      //    (ikki qurilma yoki javobsiz qolgan so'rovning qayta yuborilishi) eski qoldiqni ko'rib, qarzdan ortiq
+      //    yoki bir xil Idempotency-Key bilan ikki marta yozib yubormasin. Tekshiruvlar qulf ostida qaytariladi.
+      await tx.$queryRaw`SELECT id FROM "sales" WHERE id = ${saleId} FOR UPDATE`;
+
+      if (trimmedKey) {
+        const duplicate = await tx.payment.findFirst({
+          where: {
+            dealershipId,
+            idempotencyKey: trimmedKey,
+            createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+          },
+        });
+        if (duplicate) return { payment: duplicate, duplicate: true, payments: null };
+      }
+
+      const locked = await tx.sale.findUniqueOrThrow({
+        where: { id: saleId },
+        include: { payments: true, schedules: { orderBy: { number: 'asc' } } },
+      });
+      if (String(locked.status).toUpperCase() !== 'ACTIVE') {
+        throw new ConflictException({
+          code: 'SALE_NOT_ACTIVE',
+          message: 'Faqat faol shartnomaga toʻlov qabul qilish mumkin',
+        });
+      }
+      const lockedSummary = this.summaryService.calculateSaleSummary(
+        locked,
+        locked.payments,
+      );
+      if (dto.amount > lockedSummary.remaining) {
+        throw new UnprocessableEntityException({
+          code: 'AMOUNT_EXCEEDS_REMAINING',
+          message: 'Qoldiq qarzdan koʻp summa kiritildi',
+        });
+      }
+
       // 1. Increment receipt counter
       const dealership = await tx.dealership.update({
         where: { id: dealershipId },
@@ -203,8 +240,8 @@ export class PaymentsService {
       });
 
       // 3. Check if sale is fully paid
-      const newPaid = currentSummary.paid + dto.amount;
-      const newRemaining = Math.max(0, currentSummary.total - newPaid);
+      const newPaid = lockedSummary.paid + dto.amount;
+      const newRemaining = Math.max(0, lockedSummary.total - newPaid);
 
       if (newRemaining === 0) {
         await tx.sale.update({
@@ -228,14 +265,26 @@ export class PaymentsService {
         },
       });
 
-      return { payment, newRemaining };
+      return { payment, duplicate: false, payments: [...locked.payments, payment] };
     });
+
+    // Bir xil Idempotency-Key bilan parallel kelgan so'rov: ikkinchi to'lov yaratilmadi, birinchisi qaytariladi.
+    if (result.duplicate) {
+      const fresh = await this.prisma.sale.findUniqueOrThrow({
+        where: { id: saleId },
+        include: { payments: true, schedules: { orderBy: { number: 'asc' } } },
+      });
+      return {
+        payment: formatPaymentItem(result.payment),
+        summary: this.summaryService.calculateSaleSummary(fresh, fresh.payments),
+      };
+    }
 
     // 5. Send push notification asynchronously
     const excludeToken = callerDeviceToken || (dto as any).device_token;
 
     // 5. Recalculate summary with new payment
-    const allPayments = [...sale.payments, result.payment];
+    const allPayments = result.payments ?? [...sale.payments, result.payment];
 
     const updatedSummary = this.summaryService.calculateSaleSummary(
       sale,

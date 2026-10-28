@@ -17,6 +17,7 @@ import {
 } from '@nestjs/swagger';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { MaintenanceGuard } from '../../common/guards/maintenance.guard.js';
 import { getTashkentToday } from '../../common/helpers/tashkent-date.helper.js';
 import { TestPushDto } from './dto/test-push.dto.js';
 import { GetNotificationsDto } from './dto/get-notifications.dto.js';
@@ -64,6 +65,7 @@ export class NotificationsController {
     return this.notificationsService.markAllAsRead(dealershipId);
   }
 
+  @UseGuards(MaintenanceGuard)
   @Post('test-push')
   @ApiOperation({
     summary: 'Sinov push xabari yuborish (FCM va qurilmani tekshirish)',
@@ -82,6 +84,7 @@ export class NotificationsController {
     );
   }
 
+  @UseGuards(MaintenanceGuard)
   @Post('trigger-reminders')
   @ApiOperation({
     summary:

@@ -33,6 +33,7 @@ export class ReportsService {
       },
       include: {
         car: true,
+        schedules: { orderBy: { number: 'asc' } },
         payments: {
           where: { isVoided: false },
         },
@@ -230,6 +231,7 @@ export class ReportsService {
       },
       include: {
         car: true,
+        schedules: { orderBy: { number: 'asc' } },
         payments: {
           where: { isVoided: false },
         },
@@ -284,6 +286,7 @@ export class ReportsService {
       },
       include: {
         car: true,
+        schedules: { orderBy: { number: 'asc' } },
         payments: {
           where: { isVoided: false },
         },
