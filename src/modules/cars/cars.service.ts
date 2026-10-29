@@ -4,6 +4,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import * as fs from 'fs';
+import { join, extname } from 'path';
+import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
 import { UpdateCarDto } from './dto/update-car.dto.js';
@@ -16,6 +19,9 @@ import {
 } from '../../common/helpers/tashkent-date.helper.js';
 import {
   isSpecialPlate,
+  detectImageMime,
+  validatePassportNumber,
+  validatePassportPinfl,
   normalizePlate,
 } from '../../common/helpers/format.helper.js';
 import {
@@ -43,6 +49,10 @@ export class CarsService {
       price: Number(car.price),
       seller_name: car.sellerName || '',
       seller_phone: car.sellerPhone || '',
+      seller_passport: car.sellerPassport || '',
+      seller_pinfl: car.sellerPinfl || '',
+      seller_passport_photo: car.sellerPassportPhoto || '',
+      seller_passport_photo_back: car.sellerPassportPhotoBack || '',
       created_at: car.createdAt,
       updated_at: car.updatedAt,
       days_in_stock: daysInStock,
@@ -216,6 +226,8 @@ export class CarsService {
         price: BigInt(dto.price || 0),
         sellerName: (dto.seller_name || '').trim(),
         sellerPhone: (dto.seller_phone || '').trim(),
+        sellerPassport: validatePassportNumber(dto.seller_passport),
+        sellerPinfl: validatePassportPinfl(dto.seller_pinfl),
       },
     });
 
@@ -293,6 +305,10 @@ export class CarsService {
     if (dto.seller_name !== undefined) data.sellerName = dto.seller_name.trim();
     if (dto.seller_phone !== undefined)
       data.sellerPhone = dto.seller_phone.trim();
+    if (dto.seller_passport !== undefined)
+      data.sellerPassport = validatePassportNumber(dto.seller_passport);
+    if (dto.seller_pinfl !== undefined)
+      data.sellerPinfl = validatePassportPinfl(dto.seller_pinfl);
 
     const updated = await this.prisma.car.update({
       where: { id },
@@ -436,5 +452,173 @@ export class CarsService {
     });
 
     return { message: 'Xarajat muvaffaqiyatli oʻchirildi' };
+  }
+
+  private getPassportStorageDir(dealershipId: string): string {
+    const baseDir =
+      process.env.UPLOAD_DIR || join(process.cwd(), 'storage', 'passports');
+    const dir = join(baseDir, dealershipId);
+
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+
+    return dir;
+  }
+
+  private deleteSellerPassportPhotoFile(
+    dealershipId: string,
+    carId: string,
+    side: 'front' | 'back' | 'both' = 'both',
+  ): void {
+    try {
+      const dir = this.getPassportStorageDir(dealershipId);
+      if (fs.existsSync(dir)) {
+        const files = fs.readdirSync(dir);
+        for (const file of files) {
+          if (
+            (side === 'front' || side === 'both') &&
+            file.startsWith(`car_${carId}.`)
+          ) {
+            fs.unlinkSync(join(dir, file));
+          }
+          if (
+            (side === 'back' || side === 'both') &&
+            file.startsWith(`car_${carId}_back.`)
+          ) {
+            fs.unlinkSync(join(dir, file));
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async uploadSellerPassportPhoto(
+    dealershipId: string,
+    id: string,
+    file?: { buffer: Buffer; mimetype: string; size: number },
+    side: 'front' | 'back' = 'front',
+  ) {
+    if (!file) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_PASSPORT_PHOTO',
+        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
+      });
+    }
+
+    const detectedMime = detectImageMime(file.buffer);
+    const maxSizeBytes = 8 * 1024 * 1024;
+
+    if (!detectedMime || file.size > maxSizeBytes) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_PASSPORT_PHOTO',
+        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
+      });
+    }
+
+    const car = await this.prisma.car.findFirst({
+      where: { id, dealershipId, deletedAt: null },
+    });
+
+    if (!car) {
+      throw new NotFoundException({
+        code: 'CAR_NOT_FOUND',
+        message: 'Maʼlumot topilmadi',
+      });
+    }
+
+    const ext =
+      detectedMime === 'image/png'
+        ? 'png'
+        : detectedMime === 'image/webp'
+          ? 'webp'
+          : 'jpg';
+
+    this.deleteSellerPassportPhotoFile(dealershipId, id, side);
+
+    const dir = this.getPassportStorageDir(dealershipId);
+    const filename =
+      side === 'back' ? `car_${id}_back.${ext}` : `car_${id}.${ext}`;
+    const filePath = join(dir, filename);
+    fs.writeFileSync(filePath, file.buffer);
+
+    const relativeUrl =
+      side === 'back'
+        ? `/cars/${id}/passport-photo-back`
+        : `/cars/${id}/passport-photo`;
+
+    const updateData =
+      side === 'back'
+        ? { sellerPassportPhotoBack: relativeUrl }
+        : { sellerPassportPhoto: relativeUrl };
+
+    await this.prisma.car.update({
+      where: { id },
+      data: updateData,
+    });
+
+    return side === 'back'
+      ? { seller_passport_photo_back: relativeUrl }
+      : { seller_passport_photo: relativeUrl };
+  }
+
+  async getSellerPassportPhoto(
+    dealershipId: string,
+    id: string,
+    side: 'front' | 'back',
+    res: Response,
+  ) {
+    const car = await this.prisma.car.findFirst({
+      where: { id, dealershipId, deletedAt: null },
+    });
+
+    if (!car) {
+      throw new NotFoundException({
+        code: 'CAR_NOT_FOUND',
+        message: 'Maʼlumot topilmadi',
+      });
+    }
+
+    const photoUrl =
+      side === 'back' ? car.sellerPassportPhotoBack : car.sellerPassportPhoto;
+
+    if (!photoUrl) {
+      throw new NotFoundException({
+        code: 'PASSPORT_PHOTO_NOT_FOUND',
+        message: 'Pasport rasmi topilmadi',
+      });
+    }
+
+    const dir = this.getPassportStorageDir(dealershipId);
+    let foundFile: string | null = null;
+    const prefix = side === 'back' ? `car_${id}_back.` : `car_${id}.`;
+
+    if (fs.existsSync(dir)) {
+      const files = fs.readdirSync(dir);
+      for (const f of files) {
+        if (f.startsWith(prefix)) {
+          foundFile = join(dir, f);
+          break;
+        }
+      }
+    }
+
+    if (!foundFile || !fs.existsSync(foundFile)) {
+      throw new NotFoundException({
+        code: 'PASSPORT_PHOTO_NOT_FOUND',
+        message: 'Pasport rasmi topilmadi',
+      });
+    }
+
+    const ext = extname(foundFile).toLowerCase();
+    let mime = 'image/jpeg';
+    if (ext === '.png') mime = 'image/png';
+    else if (ext === '.webp') mime = 'image/webp';
+
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    return res.sendFile(foundFile);
   }
 }

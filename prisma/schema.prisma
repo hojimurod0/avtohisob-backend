@@ -90,19 +90,23 @@ model RefreshToken {
 }
 
 model Car {
-  id              String    @id @default(uuid())
-  dealershipId    String    @map("dealership_id")
-  model           String    @db.VarChar(80)
-  year            Int       @db.SmallInt
-  plate           String    @db.VarChar(16)
-  plateNormalized String    @map("plate_normalized") @db.VarChar(16)
-  status          CarStatus @default(STOCK)
-  price           BigInt    @default(0)
-  sellerName      String    @default("") @map("seller_name") @db.VarChar(80)
-  sellerPhone     String    @default("") @map("seller_phone") @db.VarChar(13)
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
-  deletedAt       DateTime? @map("deleted_at")
+  id                      String    @id @default(uuid())
+  dealershipId            String    @map("dealership_id")
+  model                   String    @db.VarChar(80)
+  year                    Int       @db.SmallInt
+  plate                   String    @db.VarChar(16)
+  plateNormalized         String    @map("plate_normalized") @db.VarChar(16)
+  status                  CarStatus @default(STOCK)
+  price                   BigInt    @default(0)
+  sellerName              String    @default("") @map("seller_name") @db.VarChar(80)
+  sellerPhone             String    @default("") @map("seller_phone") @db.VarChar(13)
+  sellerPassport          String    @default("") @map("seller_passport") @db.VarChar(16)
+  sellerPinfl             String    @default("") @map("seller_pinfl") @db.VarChar(14)
+  sellerPassportPhoto     String    @default("") @map("seller_passport_photo")
+  sellerPassportPhotoBack String    @default("") @map("seller_passport_photo_back")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+  deletedAt               DateTime? @map("deleted_at")
 
   dealership Dealership   @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
   expenses   CarExpense[]
