@@ -57,4 +57,24 @@ export class UpdateCarDto {
       'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
   })
   seller_phone?: string;
+
+  @ApiPropertyOptional({
+    example: 'AD1234567',
+    description: 'Sotuvchi pasport / ID-karta raqami (2 ta harf, 7 ta raqam)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(16, { message: 'Pasport raqami 16 belgidan oshmasligi kerak' })
+  seller_passport?: string;
+
+  @ApiPropertyOptional({
+    example: '50208037340059',
+    description: 'Sotuvchi JShShIR (14 ta raqam)',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(14, { message: 'JShShIR 14 belgidan oshmasligi kerak' })
+  seller_pinfl?: string;
 }
