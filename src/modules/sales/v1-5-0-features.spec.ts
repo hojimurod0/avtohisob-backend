@@ -9,7 +9,6 @@ import {
 import { PaymentsService } from '../payments/payments.service.js';
 import { AuthService, phoneAttemptsMap } from '../auth/auth.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { SalesService } from './sales.service.js';
 import {
   HttpException,
   HttpStatus,
@@ -360,56 +359,6 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
       const result = await notificationsService.markAllAsRead('diler-1');
       expect(result.updated).toBe(7);
       expect(result.marked_count).toBe(7);
-    });
-  });
-
-  describe('5. Sinov va dummy maʼlumotlarni tozalash (SalesService.cleanupTestData)', () => {
-    it('Wwssss, Aaaaaa kabi dummy sotuvlarni topadi va o‘chiradi', async () => {
-      const mockPrisma: any = {
-        sale: {
-          findMany: vi.fn().mockResolvedValue([
-            {
-              id: 'sale-real-1',
-              buyerName: 'Abror Toshmatov',
-              buyerPhone: '+998901234567',
-              carId: 'car-1',
-            },
-            {
-              id: 'sale-test-1',
-              buyerName: 'Wwssss',
-              buyerPhone: '+998991112233',
-              carId: 'car-2',
-            },
-            {
-              id: 'sale-test-2',
-              buyerName: 'Aaaaaa',
-              buyerPhone: '+998994445566',
-              carId: 'car-3',
-            },
-          ]),
-          delete: vi.fn().mockResolvedValue({}),
-        },
-        payment: {
-          deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
-        },
-        notification: {
-          deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
-        },
-        car: {
-          update: vi.fn().mockResolvedValue({}),
-        },
-      };
-
-      const salesService = new SalesService(mockPrisma, {} as any, {} as any);
-      const res = await salesService.cleanupTestData('diler-1');
-
-      expect(res.found).toBe(2);
-      expect(res.cleaned).toBe(2);
-      expect(mockPrisma.sale.delete).toHaveBeenCalledTimes(2);
-      expect(mockPrisma.car.update).toHaveBeenCalledWith({
-        where: { id: 'car-2' },
-        data: { status: 'STOCK' },
-      });
     });
   });
 });

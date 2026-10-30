@@ -9,6 +9,12 @@ const adapter = new PrismaPg({
 
 const prisma = new PrismaClient({ adapter });
 
+// Bazadagi BARCHA ma'lumotni o'chiradi — production serverda tasodifan ishga tushmasin.
+if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DESTRUCTIVE !== 'yes') {
+  console.error('To‘xtatildi: NODE_ENV=production. Rostdan kerak bo‘lsa ALLOW_DESTRUCTIVE=yes bilan ishga tushiring.');
+  process.exit(1);
+}
+
 async function main() {
   console.log('--- [SEED] Eski maʼlumotlar to‘liq tozalanmoqda... ---');
   await prisma.refreshToken.deleteMany();

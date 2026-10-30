@@ -192,7 +192,12 @@ export class SalesController {
     @Param('id') id: string,
     @UploadedFile() file?: any,
   ) {
-    return this.salesService.uploadPassportPhoto(dealershipId, id, file);
+    return this.salesService.uploadPassportPhoto(
+      dealershipId,
+      id,
+      file,
+      'front',
+    );
   }
 
   @Get(':id/passport-photo')
@@ -207,7 +212,7 @@ export class SalesController {
     @Param('id') id: string,
     @Res() res: Response,
   ) {
-    return this.salesService.getPassportPhoto(dealershipId, id, res);
+    return this.salesService.getPassportPhoto(dealershipId, id, 'front', res);
   }
 
   @Post(':id/passport-photo-back')
@@ -237,7 +242,12 @@ export class SalesController {
     @Param('id') id: string,
     @UploadedFile() file?: any,
   ) {
-    return this.salesService.uploadPassportPhotoBack(dealershipId, id, file);
+    return this.salesService.uploadPassportPhoto(
+      dealershipId,
+      id,
+      file,
+      'back',
+    );
   }
 
   @Get(':id/passport-photo-back')
@@ -253,7 +263,7 @@ export class SalesController {
     @Param('id') id: string,
     @Res() res: Response,
   ) {
-    return this.salesService.getPassportPhotoBack(dealershipId, id, res);
+    return this.salesService.getPassportPhoto(dealershipId, id, 'back', res);
   }
 
   @UseGuards(MaintenanceGuard)
@@ -278,17 +288,5 @@ export class SalesController {
   })
   async migrateLegacy(@CurrentDealershipId() dealershipId: string) {
     return this.salesService.migrateLegacyNotes(dealershipId);
-  }
-
-  @UseGuards(MaintenanceGuard)
-  @Roles('owner')
-  @Post('cleanup-test-data')
-  @ApiOperation({
-    summary: 'Sinov va dummy maʼlumotlarni tozalash (QA/test tozalash)',
-    description:
-      'Wwssss, Aaaaaa, Hyyy kabi test mijozlar yozuvlarini va ularga bogʻliq toʻlovlarni tozalaydi.',
-  })
-  async cleanupTestData(@CurrentDealershipId() dealershipId: string) {
-    return this.salesService.cleanupTestData(dealershipId);
   }
 }

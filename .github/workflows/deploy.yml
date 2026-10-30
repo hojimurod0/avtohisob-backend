@@ -1,10 +1,15 @@
 name: Avto diler backend Production CI/CD
 
+# Serverga faqat `production` branch chiqadi. `test` va ishchi branchlarda faqat build + testlar.
 on:
   push:
     branches:
       - production
-      - main
+      - test
+      - abdulboriy-mahamatjanov
+  pull_request:
+    branches:
+      - production
 
 concurrency:
   group: avto-diler-production-deployment
@@ -40,12 +45,15 @@ jobs:
       - name: Loyihani build qilish (nest build)
         run: pnpm run build
 
+      - name: Unit testlar (vitest)
+        run: pnpm test
+
   # 2-BOSQICH: CD (Continuous Deployment)
   deploy:
     name: Deploy to Production Server
     needs: build-and-test
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/production' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
 
     steps:
       - name: SSH orqali serverga ulanish va avtomatik yangilash
@@ -64,6 +72,7 @@ jobs:
             git checkout ${{ github.ref_name }}
             git pull origin ${{ github.ref_name }}
             pnpm install --frozen-lockfile
+            pnpm run backup || echo ">> [DEPLOY] OGOHLANTIRISH: zaxira nusxa olinmadi (pg_dump o‘rnatilganmi?)"
             pnpm run prisma:generate
             pnpm run prisma:deploy
             pnpm run build

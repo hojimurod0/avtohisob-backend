@@ -47,3 +47,7 @@ Thumbs.db
 
 # Coverage
 /coverage
+
+# Yuklangan pasport rasmlari (shaxsiy ma'lumot) — repoga tushmasin
+/storage/
+/backups/

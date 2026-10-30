@@ -7,6 +7,7 @@ import { TokenService } from './services/token.service.js';
 import { SaleSummaryService } from './services/sale-summary.service.js';
 import { SmsService } from './services/sms.service.js';
 import { DevSmsService } from './services/dev-sms.service.js';
+import { PassportStorageService } from './services/passport-storage.service.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { RolesGuard } from './guards/roles.guard.js';
 
@@ -31,6 +32,7 @@ import { RolesGuard } from './guards/roles.guard.js';
     SaleSummaryService,
     SmsService,
     DevSmsService,
+    PassportStorageService,
     JwtStrategy,
     RolesGuard,
   ],
@@ -41,6 +43,7 @@ import { RolesGuard } from './guards/roles.guard.js';
     SaleSummaryService,
     SmsService,
     DevSmsService,
+    PassportStorageService,
     JwtStrategy,
     RolesGuard,
   ],

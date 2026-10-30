@@ -14,6 +14,7 @@ import { AppConfigService } from './config/app-config.service.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { validationExceptionFactory } from './common/pipes/validation-exception.factory.js';
 
 /** Parolni solishtirish vaqtiga qarab taxmin qilib bo'lmasin. */
 function safeEqual(a: string, b: string): boolean {
@@ -115,6 +116,7 @@ async function bootstrap() {
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: false,
+      exceptionFactory: validationExceptionFactory,
       transformOptions: {
         enableImplicitConversion: true,
       },
