@@ -1,1 +1,0 @@
-Avdo diler backend
