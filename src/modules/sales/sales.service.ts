@@ -1191,14 +1191,17 @@ export class SalesService {
         });
       }
 
-      // 4. Down payment
-      let receiptCounter =
-        (
-          await tx.dealership.findUnique({
-            where: { id: dealershipId },
-            select: { receiptCounter: true },
-          })
-        )?.receiptCounter || 0;
+      // 4. Kvitansiya raqamlari bitta atomik oshirish bilan band qilinadi —
+      //    bir vaqtdagi boshqa sotuv/to'lov bilan raqamlar to'qnashmaydi.
+      const receiptsNeeded =
+        (downPayment > 0 || !isPlan ? 1 : 0) +
+        (isPlan ? schedule.filter((r) => r.paid).length : 0);
+      const { receiptCounter: lastReceipt } = await tx.dealership.update({
+        where: { id: dealershipId },
+        data: { receiptCounter: { increment: receiptsNeeded } },
+        select: { receiptCounter: true },
+      });
+      let receiptCounter = lastReceipt - receiptsNeeded;
 
       const createdPayments: any[] = [];
 
@@ -1247,12 +1250,6 @@ export class SalesService {
           }
         }
       }
-
-      // Update dealership receipt counter
-      await tx.dealership.update({
-        where: { id: dealershipId },
-        data: { receiptCounter },
-      });
 
       // Check if all schedule items paid or cash sale -> mark CLOSED
       const totalPaid = createdPayments.reduce(

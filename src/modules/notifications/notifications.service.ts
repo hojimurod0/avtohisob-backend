@@ -25,6 +25,8 @@ import {
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
+  /** Diler → eslatmalar oxirgi marta ishlangan kun (har 5 daqiqalik cron qayta hisoblamasin). */
+  private readonly remindedOn = new Map<string, string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -322,10 +324,15 @@ export class NotificationsService {
           .map(Number);
         const dealerTotalMinutes = rHours * 60 + rMinutes;
 
-        // Check if current time falls within this 5-minute window (0 to 4 minutes difference)
-        const diff = currentTotalMinutes - dealerTotalMinutes;
-        if (diff >= 0 && diff < 5) {
+        // Eslatma vaqti kelgan bo'lsa va bugun hali ishlanmagan bo'lsa — yuboriladi.
+        // Server o'sha daqiqada o'chiq bo'lsa ham qayta yongach o'sha kuni yetkaziladi;
+        // takroriy xabarlar dedupeKey (kun bo'yicha) orqali to'siladi.
+        if (
+          currentTotalMinutes >= dealerTotalMinutes &&
+          this.remindedOn.get(dealer.id) !== today
+        ) {
           await this.processDealershipReminders(dealer.id, today);
+          this.remindedOn.set(dealer.id, today);
         }
       }
     } catch (error: any) {

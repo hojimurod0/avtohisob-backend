@@ -46,11 +46,16 @@ async function bootstrap() {
 
   // CORS
   const configuredOrigins = configService.server.allowedOrigins;
+  // Lokal ishlab chiqish manzillari faqat development rejimida ruxsat etiladi.
   const defaultAllowedOrigins = [
     'https://avto-diler-frontend.vercel.app',
-    'https://api.avtodiller.uz',
-    'http://localhost:3000',
-    'http://localhost:5173',
+    ...(configService.server.isProd
+      ? []
+      : [
+          'http://localhost:3000',
+          'http://localhost:5173',
+          'http://localhost:5190',
+        ]),
   ];
 
   app.enableCors({

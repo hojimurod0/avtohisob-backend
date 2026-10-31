@@ -339,7 +339,7 @@ export class CarsService {
 
   async deleteCar(dealershipId: string, id: string) {
     const car = await this.prisma.car.findFirst({
-      where: { id, dealershipId },
+      where: { id, dealershipId, deletedAt: null },
     });
 
     if (!car) {
@@ -356,22 +356,19 @@ export class CarsService {
       });
     }
 
+    // Bekor qilingan sotuvlari bo'lgan mashina tarixi (shartnoma, to'lovlar, kvitansiyalar) saqlanib qolishi uchun
+    // faqat yashiriladi (deletedAt). Hech qachon sotilmagan mashina bazadan butunlay o'chiriladi.
+    const hasHistory =
+      (await this.prisma.sale.count({ where: { carId: id } })) > 0;
+
     await this.prisma.$transaction(async (tx) => {
-      // 1. Agar mashinaga bog'langan sotuvlar bo'lsa (masalan, bekor qilingan sotuvlar), ularning to'lovlarini va sotuvini tozalash
-      const sales = await tx.sale.findMany({ where: { carId: id } });
-      const saleIds = sales.map((s) => s.id);
-      if (saleIds.length > 0) {
-        await tx.payment.deleteMany({ where: { saleId: { in: saleIds } } });
-        await tx.sale.deleteMany({ where: { id: { in: saleIds } } });
+      if (hasHistory) {
+        await tx.car.update({ where: { id }, data: { deletedAt: new Date() } });
+      } else {
+        await tx.carExpense.deleteMany({ where: { carId: id } });
+        await tx.car.delete({ where: { id } });
       }
 
-      // 2. Mashinaga qilingan xarajatlarni to'liq o'chirish
-      await tx.carExpense.deleteMany({ where: { carId: id } });
-
-      // 3. Mashinaning o'zini bazadan butunlay o'chirish (hard delete)
-      await tx.car.delete({ where: { id } });
-
-      // 4. Audit log
       await tx.auditLog.create({
         data: {
           dealershipId,
@@ -381,12 +378,13 @@ export class CarsService {
           payload: {
             model: car.model,
             plate: car.plate,
+            soft: hasHistory,
           },
         },
       });
     });
 
-    this.storage.remove(dealershipId, carPhotoKey(id));
+    if (!hasHistory) this.storage.remove(dealershipId, carPhotoKey(id));
 
     return { message: 'Mashina muvaffaqiyatli o‘chirildi' };
   }
