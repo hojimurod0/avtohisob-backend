@@ -110,7 +110,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
     });
 
     it('CarsService sotilgan mashinada ham seller_* ni tahrirlashga ruxsat beradi', async () => {
-      const carsService = new CarsService(mockPrisma as any);
+      const carsService = new CarsService(mockPrisma as any, {} as any);
       mockPrisma.car.findFirst.mockResolvedValue({
         id: 'car-1',
         dealershipId: 'd-1',
@@ -139,7 +139,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
     });
 
     it('CarsService sotilgan mashinada narx yoki modelni tahrirlashga ruxsat bermaydi (422)', async () => {
-      const carsService = new CarsService(mockPrisma as any);
+      const carsService = new CarsService(mockPrisma as any, {} as any);
       mockPrisma.car.findFirst.mockResolvedValue({
         id: 'car-1',
         dealershipId: 'd-1',
@@ -161,6 +161,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         mockPrisma as any,
         new SaleSummaryService(),
         mockFirebase as any,
+        {} as any,
       );
 
       const schedule = [
@@ -185,6 +186,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         mockPrisma as any,
         new SaleSummaryService(),
         mockFirebase as any,
+        {} as any,
       );
 
       const schedule = [{ due_date: '2023-02-15', amount: 5000 }];
@@ -206,6 +208,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         mockPrisma as any,
         new SaleSummaryService(),
         mockFirebase as any,
+        {} as any,
       );
 
       const schedule = [
@@ -230,6 +233,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         mockPrisma as any,
         new SaleSummaryService(),
         mockFirebase as any,
+        {} as any,
       );
 
       mockPrisma.car.findFirst.mockResolvedValue({
@@ -397,6 +401,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         mockPrisma as any,
         new SaleSummaryService(),
         mockFirebase as any,
+        {} as any,
       );
 
       const dto: CreateLegacySaleDto = {
@@ -431,6 +436,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         mockPrisma as any,
         new SaleSummaryService(),
         mockFirebase as any,
+        {} as any,
       );
 
       mockPrisma.car.create.mockResolvedValue({
@@ -532,6 +538,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         mockPrisma as any,
         new SaleSummaryService(),
         mockFirebase as any,
+        {} as any,
       );
 
       mockPrisma.sale.findMany.mockResolvedValue([
@@ -555,6 +562,120 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
             note: 'Mijoz yaxshi odam',
           },
         }),
+      );
+    });
+  });
+
+  describe("7. Daftardan ko'chirish: oylik summalar ixtiyoriy", () => {
+    const saleStub = {
+      id: 'sale-l',
+      dealershipId: 'd-1',
+      carId: 'car-l',
+      isLegacy: true,
+      type: 'PLAN',
+      saleDate: new Date('2023-01-01'),
+      price: BigInt(4000),
+      downPayment: BigInt(3000),
+      months: 4,
+      car: { id: 'car-l', model: 'Labo', plate: '01A123BC', year: 2020 },
+      schedules: [],
+      payments: [],
+    };
+
+    const legacyDto = (
+      schedule: CreateLegacySaleDto['schedule'],
+    ): CreateLegacySaleDto => ({
+      car: { model: 'Labo', year: 2020, plate: '01A123BC', price: 4000 },
+      sale: {
+        buyer_name: 'Azizbek',
+        sale_date: '2023-01-01',
+        price: 4000,
+        down_payment: 3000,
+        months: 4,
+        first_due_date: '2023-02-01',
+      },
+      schedule,
+    });
+
+    const createdAmounts = () =>
+      mockPrisma.saleSchedule.createMany.mock.calls[0][0].data.map((r: any) =>
+        Number(r.amount),
+      );
+
+    const service = () =>
+      new SalesService(
+        mockPrisma as any,
+        new SaleSummaryService(),
+        mockFirebase as any,
+        {} as any,
+      );
+
+    beforeEach(() => {
+      mockPrisma.car.create.mockResolvedValue({ id: 'car-l' });
+      mockPrisma.sale.create.mockResolvedValue({ ...saleStub });
+      mockPrisma.sale.findFirst.mockResolvedValue({ ...saleStub });
+    });
+
+    const dates = ['2023-02-01', '2023-03-01', '2023-04-01', '2023-05-01'];
+
+    it('Summalar bo‘sh bo‘lsa qoldiq oylarga teng bo‘linadi', async () => {
+      await service().createLegacySale(
+        'd-1',
+        legacyDto(dates.map((due_date) => ({ due_date }))),
+      );
+      expect(createdAmounts()).toEqual([250, 250, 250, 250]);
+    });
+
+    it('Faqat ayrim oylar yozilsa, qolgani bo‘sh oylarga taqsimlanadi', async () => {
+      await service().createLegacySale(
+        'd-1',
+        legacyDto(
+          dates.map((due_date, i) => ({
+            due_date,
+            amount: i === 0 ? 400 : undefined,
+          })),
+        ),
+      );
+      expect(createdAmounts()).toEqual([400, 200, 200, 200]);
+    });
+
+    it('Yig‘indi qoldiqdan farq qilsa ham qabul qilinadi (daftardagi summa)', async () => {
+      await service().createLegacySale(
+        'd-1',
+        legacyDto(dates.map((due_date) => ({ due_date, amount: 300 }))),
+      );
+      expect(createdAmounts()).toEqual([300, 300, 300, 300]);
+    });
+
+    it('Jadval yuborilmasa muddat va birinchi sanadan avtomatik tuziladi', async () => {
+      await service().createLegacySale('d-1', legacyDto([]));
+      const rows = mockPrisma.saleSchedule.createMany.mock.calls[0][0].data;
+      expect(rows).toHaveLength(4);
+      expect(createdAmounts()).toEqual([250, 250, 250, 250]);
+    });
+
+    it('Sotuvchi ma’lumoti shartnomaga nusxa (prev_owner_*) sifatida yoziladi', async () => {
+      mockPrisma.car.create.mockResolvedValue({
+        id: 'car-l',
+        sellerName: 'Anvar',
+        sellerPhone: '+998901112233',
+        sellerPassport: 'AB1234567',
+        sellerPinfl: '31234567890123',
+      });
+      await service().createLegacySale('d-1', legacyDto([]));
+      expect(mockPrisma.sale.create.mock.calls[0][0].data).toMatchObject({
+        prevOwnerName: 'Anvar',
+        prevOwnerPhone: '+998901112233',
+        prevOwnerPassport: 'AB1234567',
+        prevOwnerPinfl: '31234567890123',
+      });
+    });
+
+    it('Qoldiq bor-u muddat kiritilmasa 422 beradi', async () => {
+      const dto = legacyDto([]);
+      dto.sale.months = 0;
+      await expect(service().createLegacySale('d-1', dto)).rejects.toThrow(
+        'nasiya muddati',
       );
     });
   });

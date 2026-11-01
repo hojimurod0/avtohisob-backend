@@ -141,7 +141,7 @@ export interface SaleReportParams {
 }
 
 /**
- * Generates ready-to-send sale summary text (for SMS, Telegram or accountant report)
+ * Generates ready-to-send sale summary text (Telegram yoki hisobchiga yuborish uchun)
  * Matches Technical Specification Section 8
  */
 export function generateSaleReportText(p: SaleReportParams): string {
@@ -304,4 +304,16 @@ export function detectImageMime(
     return 'image/webp';
 
   return null;
+}
+
+/**
+ * Summani n ta butun qismga bo'ladi: hammasi teng, qoldiq oxirgisiga (nasiya hisobidagi qoida bilan bir xil).
+ * splitEvenly(1000, 3) → [333, 333, 334]
+ */
+export function splitEvenly(total: number, parts: number): number[] {
+  if (parts <= 0 || total <= 0) return [];
+  const base = Math.floor(total / parts);
+  return Array.from({ length: parts }, (_, i) =>
+    i === parts - 1 ? total - base * (parts - 1) : base,
+  );
 }

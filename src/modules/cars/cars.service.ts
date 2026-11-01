@@ -4,8 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import * as fs from 'fs';
-import { join, extname } from 'path';
 import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
@@ -19,7 +17,6 @@ import {
 } from '../../common/helpers/tashkent-date.helper.js';
 import {
   isSpecialPlate,
-  detectImageMime,
   validatePassportNumber,
   validatePassportPinfl,
   normalizePlate,
@@ -29,10 +26,21 @@ import {
   parsePagination,
 } from '../../common/helpers/pagination.helper.js';
 import { GetCarsDto } from './dto/get-cars.dto.js';
+import {
+  PassportStorageService,
+  type PassportSide,
+  type UploadedImage,
+} from '../../common/services/passport-storage.service.js';
+
+/** Sotuvchi pasport fayllari sotuv fayllari bilan bir papkada — nomlar to'qnashmasligi uchun prefiks. */
+const carPhotoKey = (carId: string) => `car_${carId}`;
 
 @Injectable()
 export class CarsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: PassportStorageService,
+  ) {}
 
   private formatCar(
     car: any,
@@ -56,6 +64,10 @@ export class CarsService {
       created_at: car.createdAt,
       updated_at: car.updatedAt,
       days_in_stock: daysInStock,
+      total_expenses: (car.expenses ?? []).reduce(
+        (sum: number, e: { amount: bigint }) => sum + Number(e.amount),
+        0,
+      ),
       ...(expenses !== undefined
         ? {
             expenses: expenses.map((e) => ({
@@ -115,8 +127,9 @@ export class CarsService {
         skip,
         take: limit,
         include: {
+          expenses: { select: { amount: true } },
           sales: {
-            where: { status: 'ACTIVE' },
+            where: { status: { in: ['ACTIVE', 'CLOSED'] } },
             select: {
               id: true,
               buyerName: true,
@@ -153,7 +166,7 @@ export class CarsService {
           orderBy: { date: 'desc' },
         },
         sales: {
-          where: { status: 'ACTIVE' },
+          where: { status: { in: ['ACTIVE', 'CLOSED'] } },
           select: {
             id: true,
             buyerName: true,
@@ -326,7 +339,7 @@ export class CarsService {
 
   async deleteCar(dealershipId: string, id: string) {
     const car = await this.prisma.car.findFirst({
-      where: { id, dealershipId },
+      where: { id, dealershipId, deletedAt: null },
     });
 
     if (!car) {
@@ -343,22 +356,19 @@ export class CarsService {
       });
     }
 
+    // Bekor qilingan sotuvlari bo'lgan mashina tarixi (shartnoma, to'lovlar, kvitansiyalar) saqlanib qolishi uchun
+    // faqat yashiriladi (deletedAt). Hech qachon sotilmagan mashina bazadan butunlay o'chiriladi.
+    const hasHistory =
+      (await this.prisma.sale.count({ where: { carId: id } })) > 0;
+
     await this.prisma.$transaction(async (tx) => {
-      // 1. Agar mashinaga bog'langan sotuvlar bo'lsa (masalan, bekor qilingan sotuvlar), ularning to'lovlarini va sotuvini tozalash
-      const sales = await tx.sale.findMany({ where: { carId: id } });
-      const saleIds = sales.map((s) => s.id);
-      if (saleIds.length > 0) {
-        await tx.payment.deleteMany({ where: { saleId: { in: saleIds } } });
-        await tx.sale.deleteMany({ where: { id: { in: saleIds } } });
+      if (hasHistory) {
+        await tx.car.update({ where: { id }, data: { deletedAt: new Date() } });
+      } else {
+        await tx.carExpense.deleteMany({ where: { carId: id } });
+        await tx.car.delete({ where: { id } });
       }
 
-      // 2. Mashinaga qilingan xarajatlarni to'liq o'chirish
-      await tx.carExpense.deleteMany({ where: { carId: id } });
-
-      // 3. Mashinaning o'zini bazadan butunlay o'chirish (hard delete)
-      await tx.car.delete({ where: { id } });
-
-      // 4. Audit log
       await tx.auditLog.create({
         data: {
           dealershipId,
@@ -368,10 +378,13 @@ export class CarsService {
           payload: {
             model: car.model,
             plate: car.plate,
+            soft: hasHistory,
           },
         },
       });
     });
+
+    if (!hasHistory) this.storage.remove(dealershipId, carPhotoKey(id));
 
     return { message: 'Mashina muvaffaqiyatli o‘chirildi' };
   }
@@ -454,122 +467,52 @@ export class CarsService {
     return { message: 'Xarajat muvaffaqiyatli oʻchirildi' };
   }
 
-  private getPassportStorageDir(dealershipId: string): string {
-    const baseDir =
-      process.env.UPLOAD_DIR || join(process.cwd(), 'storage', 'passports');
-    const dir = join(baseDir, dealershipId);
-
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-
-    return dir;
-  }
-
-  private deleteSellerPassportPhotoFile(
-    dealershipId: string,
-    carId: string,
-    side: 'front' | 'back' | 'both' = 'both',
-  ): void {
-    try {
-      const dir = this.getPassportStorageDir(dealershipId);
-      if (fs.existsSync(dir)) {
-        const files = fs.readdirSync(dir);
-        for (const file of files) {
-          if (
-            (side === 'front' || side === 'both') &&
-            file.startsWith(`car_${carId}.`)
-          ) {
-            fs.unlinkSync(join(dir, file));
-          }
-          if (
-            (side === 'back' || side === 'both') &&
-            file.startsWith(`car_${carId}_back.`)
-          ) {
-            fs.unlinkSync(join(dir, file));
-          }
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-
   async uploadSellerPassportPhoto(
     dealershipId: string,
     id: string,
-    file?: { buffer: Buffer; mimetype: string; size: number },
-    side: 'front' | 'back' = 'front',
+    file: UploadedImage | undefined,
+    side: PassportSide,
   ) {
-    if (!file) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_PASSPORT_PHOTO',
-        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
-      });
-    }
+    this.storage.assertValidImage(file);
+    await this.findCarOrThrow(dealershipId, id);
 
-    const detectedMime = detectImageMime(file.buffer);
-    const maxSizeBytes = 8 * 1024 * 1024;
+    this.storage.save(dealershipId, carPhotoKey(id), side, file!);
 
-    if (!detectedMime || file.size > maxSizeBytes) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_PASSPORT_PHOTO',
-        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
-      });
-    }
-
-    const car = await this.prisma.car.findFirst({
-      where: { id, dealershipId, deletedAt: null },
-    });
-
-    if (!car) {
-      throw new NotFoundException({
-        code: 'CAR_NOT_FOUND',
-        message: 'Maʼlumot topilmadi',
-      });
-    }
-
-    const ext =
-      detectedMime === 'image/png'
-        ? 'png'
-        : detectedMime === 'image/webp'
-          ? 'webp'
-          : 'jpg';
-
-    this.deleteSellerPassportPhotoFile(dealershipId, id, side);
-
-    const dir = this.getPassportStorageDir(dealershipId);
-    const filename =
-      side === 'back' ? `car_${id}_back.${ext}` : `car_${id}.${ext}`;
-    const filePath = join(dir, filename);
-    fs.writeFileSync(filePath, file.buffer);
-
-    const relativeUrl =
-      side === 'back'
-        ? `/cars/${id}/passport-photo-back`
-        : `/cars/${id}/passport-photo`;
-
-    const updateData =
-      side === 'back'
-        ? { sellerPassportPhotoBack: relativeUrl }
-        : { sellerPassportPhoto: relativeUrl };
-
+    const url = `/cars/${id}/${side === 'back' ? 'passport-photo-back' : 'passport-photo'}`;
     await this.prisma.car.update({
       where: { id },
-      data: updateData,
+      data:
+        side === 'back'
+          ? { sellerPassportPhotoBack: url }
+          : { sellerPassportPhoto: url },
     });
 
     return side === 'back'
-      ? { seller_passport_photo_back: relativeUrl }
-      : { seller_passport_photo: relativeUrl };
+      ? { seller_passport_photo_back: url }
+      : { seller_passport_photo: url };
   }
 
   async getSellerPassportPhoto(
     dealershipId: string,
     id: string,
-    side: 'front' | 'back',
+    side: PassportSide,
     res: Response,
   ) {
+    const car = await this.findCarOrThrow(dealershipId, id);
+    const url =
+      side === 'back' ? car.sellerPassportPhotoBack : car.sellerPassportPhoto;
+
+    if (!url) {
+      throw new NotFoundException({
+        code: 'PASSPORT_PHOTO_NOT_FOUND',
+        message: 'Pasport rasmi topilmadi',
+      });
+    }
+
+    this.storage.send(dealershipId, carPhotoKey(id), side, res);
+  }
+
+  private async findCarOrThrow(dealershipId: string, id: string) {
     const car = await this.prisma.car.findFirst({
       where: { id, dealershipId, deletedAt: null },
     });
@@ -581,44 +524,6 @@ export class CarsService {
       });
     }
 
-    const photoUrl =
-      side === 'back' ? car.sellerPassportPhotoBack : car.sellerPassportPhoto;
-
-    if (!photoUrl) {
-      throw new NotFoundException({
-        code: 'PASSPORT_PHOTO_NOT_FOUND',
-        message: 'Pasport rasmi topilmadi',
-      });
-    }
-
-    const dir = this.getPassportStorageDir(dealershipId);
-    let foundFile: string | null = null;
-    const prefix = side === 'back' ? `car_${id}_back.` : `car_${id}.`;
-
-    if (fs.existsSync(dir)) {
-      const files = fs.readdirSync(dir);
-      for (const f of files) {
-        if (f.startsWith(prefix)) {
-          foundFile = join(dir, f);
-          break;
-        }
-      }
-    }
-
-    if (!foundFile || !fs.existsSync(foundFile)) {
-      throw new NotFoundException({
-        code: 'PASSPORT_PHOTO_NOT_FOUND',
-        message: 'Pasport rasmi topilmadi',
-      });
-    }
-
-    const ext = extname(foundFile).toLowerCase();
-    let mime = 'image/jpeg';
-    if (ext === '.png') mime = 'image/png';
-    else if (ext === '.webp') mime = 'image/webp';
-
-    res.setHeader('Content-Type', mime);
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    return res.sendFile(foundFile);
+    return car;
   }
 }

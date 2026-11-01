@@ -15,6 +15,7 @@ export class UpdateCarDto {
   @ApiPropertyOptional({ example: 'Kia K5 GT-Line' })
   @IsOptional()
   @IsString()
+  @MaxLength(80, { message: 'Model nomi 80 belgidan oshmasligi kerak' })
   model?: string;
 
   @ApiPropertyOptional({ example: 2023 })
@@ -28,6 +29,7 @@ export class UpdateCarDto {
   @ApiPropertyOptional({ example: '01 K 505 KK' })
   @IsOptional()
   @IsString()
+  @MaxLength(16, { message: 'Davlat raqami 16 belgidan oshmasligi kerak' })
   plate?: string;
 
   @ApiPropertyOptional({ example: 310000000 })

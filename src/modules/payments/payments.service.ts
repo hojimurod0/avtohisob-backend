@@ -97,7 +97,11 @@ export class PaymentsService {
 
     const sale = await this.prisma.sale.findFirst({
       where: { id: saleId, dealershipId },
-      include: { payments: true, car: true, schedules: { orderBy: { number: 'asc' } } },
+      include: {
+        payments: true,
+        car: true,
+        schedules: { orderBy: { number: 'asc' } },
+      },
     });
 
     if (!sale) {
@@ -113,6 +117,7 @@ export class PaymentsService {
       const existingPayment = await this.prisma.payment.findFirst({
         where: {
           dealershipId,
+          saleId,
           idempotencyKey: trimmedKey,
           createdAt: { gte: since24HoursAgo },
         },
@@ -188,11 +193,13 @@ export class PaymentsService {
         const duplicate = await tx.payment.findFirst({
           where: {
             dealershipId,
+            saleId,
             idempotencyKey: trimmedKey,
             createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
           },
         });
-        if (duplicate) return { payment: duplicate, duplicate: true, payments: null };
+        if (duplicate)
+          return { payment: duplicate, duplicate: true, payments: null };
       }
 
       const locked = await tx.sale.findUniqueOrThrow({
@@ -265,7 +272,11 @@ export class PaymentsService {
         },
       });
 
-      return { payment, duplicate: false, payments: [...locked.payments, payment] };
+      return {
+        payment,
+        duplicate: false,
+        payments: [...locked.payments, payment],
+      };
     });
 
     // Bir xil Idempotency-Key bilan parallel kelgan so'rov: ikkinchi to'lov yaratilmadi, birinchisi qaytariladi.
@@ -276,7 +287,10 @@ export class PaymentsService {
       });
       return {
         payment: formatPaymentItem(result.payment),
-        summary: this.summaryService.calculateSaleSummary(fresh, fresh.payments),
+        summary: this.summaryService.calculateSaleSummary(
+          fresh,
+          fresh.payments,
+        ),
       };
     }
 

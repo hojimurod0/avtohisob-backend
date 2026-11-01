@@ -5,8 +5,7 @@ import { ConfigModule } from '../config/config.module.js';
 import { AppConfigService } from '../config/app-config.service.js';
 import { TokenService } from './services/token.service.js';
 import { SaleSummaryService } from './services/sale-summary.service.js';
-import { SmsService } from './services/sms.service.js';
-import { DevSmsService } from './services/dev-sms.service.js';
+import { PassportStorageService } from './services/passport-storage.service.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { RolesGuard } from './guards/roles.guard.js';
 
@@ -29,8 +28,7 @@ import { RolesGuard } from './guards/roles.guard.js';
   providers: [
     TokenService,
     SaleSummaryService,
-    SmsService,
-    DevSmsService,
+    PassportStorageService,
     JwtStrategy,
     RolesGuard,
   ],
@@ -39,8 +37,7 @@ import { RolesGuard } from './guards/roles.guard.js';
     PassportModule,
     TokenService,
     SaleSummaryService,
-    SmsService,
-    DevSmsService,
+    PassportStorageService,
     JwtStrategy,
     RolesGuard,
   ],

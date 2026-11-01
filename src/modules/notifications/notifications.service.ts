@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Injectable,
   Logger,
   NotFoundException,
@@ -25,6 +24,8 @@ import {
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
+  /** Diler → eslatmalar oxirgi marta ishlangan kun (har 5 daqiqalik cron qayta hisoblamasin). */
+  private readonly remindedOn = new Map<string, string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -195,113 +196,6 @@ export class NotificationsService {
   }
 
   /**
-   * Sinov uchun push xabar yuborish
-   */
-  async sendTestPush(
-    dealershipId?: string,
-    targetToken?: string,
-    title?: string,
-    body?: string,
-  ) {
-    const testTitle = title || 'Avto Diller Sinov';
-    const testBody =
-      body ||
-      'Firebase Cloud Messaging ulanishi muvaffaqiyatli ishga tushirildi!';
-    const notificationId = crypto.randomUUID();
-    const testData = {
-      type: 'general',
-      notification_id: notificationId,
-      screen: 'notifications',
-    };
-
-    if (targetToken) {
-      // Faqat shu dilerning o'z qurilmasiga: begona FCM tokenga ixtiyoriy matn yuborib bo'lmasin.
-      const own = dealershipId
-        ? await this.prisma.deviceToken.findFirst({
-            where: { token: targetToken, dealershipId },
-            select: { id: true },
-          })
-        : null;
-      if (!own) {
-        throw new NotFoundException({
-          code: 'DEVICE_NOT_FOUND',
-          message: 'Bu qurilma sizning hisobingizga ulanmagan',
-        });
-      }
-      const result = await this.firebase.sendToDevice(
-        targetToken,
-        testTitle,
-        testBody,
-        testData,
-      );
-
-      if (result.invalidToken) {
-        await this.devicesService.removeDevice(targetToken);
-      }
-
-      if (dealershipId) {
-        await this.prisma.notification.create({
-          data: {
-            id: notificationId,
-            dealershipId,
-            type: 'general',
-            title: testTitle,
-            body: testBody,
-            data: testData,
-          },
-        });
-      }
-
-      return {
-        success: result.success,
-        messageId: result.messageId,
-        error: result.error,
-        invalid_token_deleted: Boolean(result.invalidToken),
-      };
-    }
-
-    if (!dealershipId) {
-      throw new BadRequestException('Dealership ID yoki token berilishi shart');
-    }
-
-    const tokens = await this.devicesService.getDealershipTokens(dealershipId);
-    if (tokens.length === 0) {
-      return {
-        success: false,
-        message: 'Diler uchun roʻyxatdan oʻtgan qurilma tokeni topilmadi',
-      };
-    }
-
-    const invalidTokens = await this.firebase.sendMulticast(
-      tokens,
-      testTitle,
-      testBody,
-      testData,
-    );
-
-    if (invalidTokens.length > 0) {
-      await this.devicesService.removeInvalidTokens(invalidTokens);
-    }
-
-    await this.prisma.notification.create({
-      data: {
-        id: notificationId,
-        dealershipId,
-        type: 'general',
-        title: testTitle,
-        body: testBody,
-        data: testData,
-      },
-    });
-
-    return {
-      success: true,
-      sent_to_count: tokens.length - invalidTokens.length,
-      invalid_tokens_count: invalidTokens.length,
-    };
-  }
-
-  /**
    * 7.2. Automated Cron job: har 5 daqiqada tekshiradi
    * Har kuni soat 09:00 da (Toshkent vaqti) har bir dilerga xabarlar yuboriladi
    */
@@ -322,10 +216,15 @@ export class NotificationsService {
           .map(Number);
         const dealerTotalMinutes = rHours * 60 + rMinutes;
 
-        // Check if current time falls within this 5-minute window (0 to 4 minutes difference)
-        const diff = currentTotalMinutes - dealerTotalMinutes;
-        if (diff >= 0 && diff < 5) {
+        // Eslatma vaqti kelgan bo'lsa va bugun hali ishlanmagan bo'lsa — yuboriladi.
+        // Server o'sha daqiqada o'chiq bo'lsa ham qayta yongach o'sha kuni yetkaziladi;
+        // takroriy xabarlar dedupeKey (kun bo'yicha) orqali to'siladi.
+        if (
+          currentTotalMinutes >= dealerTotalMinutes &&
+          this.remindedOn.get(dealer.id) !== today
+        ) {
           await this.processDealershipReminders(dealer.id, today);
+          this.remindedOn.set(dealer.id, today);
         }
       }
     } catch (error: any) {

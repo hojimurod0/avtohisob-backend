@@ -16,6 +16,7 @@ export class CreateCarDto {
   @ApiProperty({ example: 'Kia K5 GT-Line', description: 'Mashina modeli' })
   @IsNotEmpty({ message: 'Model nomi kiritilishi shart' })
   @IsString()
+  @MaxLength(80, { message: 'Model nomi 80 belgidan oshmasligi kerak' })
   model!: string;
 
   @ApiProperty({ example: 2023, description: 'Ishlab chiqarilgan yili' })
@@ -31,6 +32,7 @@ export class CreateCarDto {
   @ApiProperty({ example: '01 K 505 KK', description: 'Davlat raqami' })
   @IsNotEmpty({ message: 'Davlat raqami kiritilishi shart' })
   @IsString()
+  @MaxLength(16, { message: 'Davlat raqami 16 belgidan oshmasligi kerak' })
   plate!: string;
 
   @ApiPropertyOptional({

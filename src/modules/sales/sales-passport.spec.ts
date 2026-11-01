@@ -6,6 +6,7 @@ import {
   validatePassportPinfl,
 } from '../../common/helpers/format.helper.js';
 import { SalesService } from './sales.service.js';
+import { PassportStorageService } from '../../common/services/passport-storage.service.js';
 
 /** Haqiqiy JPEG imzosi bilan boshlanadigan sinov fayli (server tur ni baytlardan aniqlaydi). */
 const jpegBytes = () =>
@@ -122,7 +123,12 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         sendMulticast: vi.fn(),
       };
 
-      service = new SalesService(mockPrisma, mockSummaryService, mockFirebase);
+      service = new SalesService(
+        mockPrisma,
+        mockSummaryService,
+        mockFirebase,
+        new PassportStorageService(),
+      );
     });
 
     afterEach(() => {
@@ -258,7 +264,7 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         };
 
         await expect(
-          service.uploadPassportPhotoBack('dealership-1', 'sale-1', file),
+          service.uploadPassportPhoto('dealership-1', 'sale-1', file, 'back'),
         ).rejects.toThrow(UnprocessableEntityException);
       });
 
@@ -270,7 +276,7 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         };
 
         await expect(
-          service.uploadPassportPhotoBack('dealership-1', 'sale-1', file),
+          service.uploadPassportPhoto('dealership-1', 'sale-1', file, 'back'),
         ).rejects.toThrow(UnprocessableEntityException);
       });
 
@@ -284,10 +290,11 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         };
 
         await expect(
-          service.uploadPassportPhotoBack(
+          service.uploadPassportPhoto(
             'dealership-1',
             'sale-not-found',
             file,
+            'back',
           ),
         ).rejects.toThrow(NotFoundException);
       });
@@ -306,10 +313,11 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         };
 
         await expect(
-          service.uploadPassportPhotoBack(
+          service.uploadPassportPhoto(
             'dealership-1',
             'sale-cancelled',
             file,
+            'back',
           ),
         ).rejects.toThrow(ConflictException);
       });
@@ -334,10 +342,11 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
           size: 1024,
         };
 
-        const result = await service.uploadPassportPhotoBack(
+        const result = await service.uploadPassportPhoto(
           'dealership-1',
           'sale-1',
           file,
+          'back',
         );
 
         expect(result).toEqual({
@@ -410,7 +419,12 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         },
       };
 
-      const service = new SalesService(mockPrisma as any, {} as any, {} as any);
+      const service = new SalesService(
+        mockPrisma as any,
+        {} as any,
+        {} as any,
+        {} as any,
+      );
 
       // Birinchi ishga tushirish
       const firstRun = await service.migratePassportNotes('d1');
