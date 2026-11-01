@@ -654,6 +654,23 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
       expect(createdAmounts()).toEqual([250, 250, 250, 250]);
     });
 
+    it('Sotuvchi ma’lumoti shartnomaga nusxa (prev_owner_*) sifatida yoziladi', async () => {
+      mockPrisma.car.create.mockResolvedValue({
+        id: 'car-l',
+        sellerName: 'Anvar',
+        sellerPhone: '+998901112233',
+        sellerPassport: 'AB1234567',
+        sellerPinfl: '31234567890123',
+      });
+      await service().createLegacySale('d-1', legacyDto([]));
+      expect(mockPrisma.sale.create.mock.calls[0][0].data).toMatchObject({
+        prevOwnerName: 'Anvar',
+        prevOwnerPhone: '+998901112233',
+        prevOwnerPassport: 'AB1234567',
+        prevOwnerPinfl: '31234567890123',
+      });
+    });
+
     it('Qoldiq bor-u muddat kiritilmasa 422 beradi', async () => {
       const dto = legacyDto([]);
       dto.sale.months = 0;

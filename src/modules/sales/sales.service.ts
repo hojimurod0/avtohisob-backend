@@ -52,6 +52,21 @@ export class SalesService {
     private readonly storage: PassportStorageService,
   ) {}
 
+  /** Sotuv paytidagi mashina egasi (sotuvchi) ma'lumotining nusxasi — shartnomada o'zgarmay qoladi. */
+  private prevOwnerSnapshot(car: {
+    sellerName: string | null;
+    sellerPhone: string | null;
+    sellerPassport: string | null;
+    sellerPinfl: string | null;
+  }) {
+    return {
+      prevOwnerName: car.sellerName ?? '',
+      prevOwnerPhone: car.sellerPhone ?? '',
+      prevOwnerPassport: car.sellerPassport ?? '',
+      prevOwnerPinfl: car.sellerPinfl ?? '',
+    };
+  }
+
   private validateCustomSchedule(
     isPlan: boolean,
     price: number,
@@ -399,10 +414,20 @@ export class SalesService {
       }
 
       // Step 2: Create Sale
+      const owner = await tx.car.findUniqueOrThrow({
+        where: { id: dto.car_id },
+        select: {
+          sellerName: true,
+          sellerPhone: true,
+          sellerPassport: true,
+          sellerPinfl: true,
+        },
+      });
       const sale = await tx.sale.create({
         data: {
           dealershipId,
           carId: dto.car_id,
+          ...this.prevOwnerSnapshot(owner),
           buyerName: dto.buyer_name,
           buyerPhone: dto.buyer_phone || '',
           passportNumber,
@@ -674,6 +699,10 @@ export class SalesService {
       passport_pinfl: sale.passportPinfl || '',
       passport_photo: sale.passportPhoto || '',
       passport_photo_back: sale.passportPhotoBack || '',
+      prev_owner_name: sale.prevOwnerName || '',
+      prev_owner_phone: sale.prevOwnerPhone || '',
+      prev_owner_passport: sale.prevOwnerPassport || '',
+      prev_owner_pinfl: sale.prevOwnerPinfl || '',
       type: String(sale.type).toLowerCase(),
       sale_date: formatDateString(sale.saleDate),
       price: Number(sale.price),
@@ -1157,6 +1186,7 @@ export class SalesService {
         data: {
           dealershipId,
           carId: car.id,
+          ...this.prevOwnerSnapshot(car),
           buyerName: saleData.buyer_name,
           buyerPhone: saleData.buyer_phone || '',
           passportNumber: cleanPassportNumber,

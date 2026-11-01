@@ -145,6 +145,11 @@ model Sale {
   passportPinfl     String     @default("") @map("passport_pinfl") @db.VarChar(14)
   passportPhoto     String     @default("") @map("passport_photo")
   passportPhotoBack String     @default("") @map("passport_photo_back")
+  // Sotuv paytidagi mashina egasi (sotuvchi) — keyin mashina ma'lumoti o'zgarsa ham shartnomada asl holi qoladi
+  prevOwnerName     String     @default("") @map("prev_owner_name") @db.VarChar(80)
+  prevOwnerPhone    String     @default("") @map("prev_owner_phone") @db.VarChar(13)
+  prevOwnerPassport String     @default("") @map("prev_owner_passport") @db.VarChar(16)
+  prevOwnerPinfl    String     @default("") @map("prev_owner_pinfl") @db.VarChar(14)
   type              SaleType
   saleDate          DateTime   @map("sale_date") @db.Date
   price             BigInt

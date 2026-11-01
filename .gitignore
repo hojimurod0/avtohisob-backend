@@ -50,3 +50,9 @@ Thumbs.db
 
 # Yuklangan pasport rasmlari (shaxsiy ma'lumot) — repoga tushmasin
 /storage/
+
+# SSH kalitlar — hech qachon repoga tushmasin
+avtodiler_ci
+avtodiler_ci.pub
+*.pem
+id_*
