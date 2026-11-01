@@ -68,13 +68,14 @@ jobs:
           script: |
             echo ">> [DEPLOY] Serverda Avto Diller Backend avtomatik yangilanishi boshlandi..."
             cd ${{ secrets.PROJECT_PATH }}
-            git fetch origin
-            git checkout ${{ github.ref_name }}
-            git pull origin ${{ github.ref_name }}
+            # Server kodi doim origin/production bilan aynan bir xil (.env va storage/ git'da yo'q — tegilmaydi).
+            git fetch origin production
+            git checkout -B production origin/production
+            git reset --hard origin/production
             pnpm install --frozen-lockfile
-            pnpm run backup || echo ">> [DEPLOY] OGOHLANTIRISH: zaxira nusxa olinmadi (pg_dump o‘rnatilganmi?)"
             pnpm run prisma:generate
             pnpm run prisma:deploy
             pnpm run build
-            pm2 restart ecosystem.config.cjs --env production
+            pm2 startOrReload ecosystem.config.cjs --env production
+            pm2 save
             echo ">> [DEPLOY] Avto Diller Backend muvaffaqiyatli ishga tushirildi!"

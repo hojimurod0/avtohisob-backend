@@ -17,11 +17,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:resolve-failed": "node scripts/resolve-failed-migrations.js",
-    "backup": "bash scripts/backup.sh",
     "prisma:push": "prisma db push",
     "prisma:reset": "prisma migrate reset",
-    "prisma:clean": "node --experimental-strip-types prisma/clean.ts",
-    "prisma:seed": "node prisma/seed.ts",
     "prisma:studio": "prisma studio",
     "lint": "oxlint src/ test/",
     "test": "vitest run",
@@ -42,7 +39,6 @@
     "@nestjs/throttler": "^6.7.0",
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
-    "axios": "^1.8.0",
     "bcrypt": "^6.0.0",
     "cache-manager": "^7.2.9",
     "class-transformer": "^0.5.1",
@@ -79,9 +75,6 @@
     "supertest": "^7.0.0",
     "typescript": "^6.0.2",
     "vitest": "^4.1.2"
-  },
-  "prisma": {
-    "seed": "node --experimental-strip-types prisma/seed.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

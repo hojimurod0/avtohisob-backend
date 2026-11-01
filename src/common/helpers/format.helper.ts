@@ -141,7 +141,7 @@ export interface SaleReportParams {
 }
 
 /**
- * Generates ready-to-send sale summary text (for SMS, Telegram or accountant report)
+ * Generates ready-to-send sale summary text (Telegram yoki hisobchiga yuborish uchun)
  * Matches Technical Specification Section 8
  */
 export function generateSaleReportText(p: SaleReportParams): string {

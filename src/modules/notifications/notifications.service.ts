@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Injectable,
   Logger,
   NotFoundException,
@@ -193,113 +192,6 @@ export class NotificationsService {
     return {
       updated: result.count,
       marked_count: result.count,
-    };
-  }
-
-  /**
-   * Sinov uchun push xabar yuborish
-   */
-  async sendTestPush(
-    dealershipId?: string,
-    targetToken?: string,
-    title?: string,
-    body?: string,
-  ) {
-    const testTitle = title || 'Avto Diller Sinov';
-    const testBody =
-      body ||
-      'Firebase Cloud Messaging ulanishi muvaffaqiyatli ishga tushirildi!';
-    const notificationId = crypto.randomUUID();
-    const testData = {
-      type: 'general',
-      notification_id: notificationId,
-      screen: 'notifications',
-    };
-
-    if (targetToken) {
-      // Faqat shu dilerning o'z qurilmasiga: begona FCM tokenga ixtiyoriy matn yuborib bo'lmasin.
-      const own = dealershipId
-        ? await this.prisma.deviceToken.findFirst({
-            where: { token: targetToken, dealershipId },
-            select: { id: true },
-          })
-        : null;
-      if (!own) {
-        throw new NotFoundException({
-          code: 'DEVICE_NOT_FOUND',
-          message: 'Bu qurilma sizning hisobingizga ulanmagan',
-        });
-      }
-      const result = await this.firebase.sendToDevice(
-        targetToken,
-        testTitle,
-        testBody,
-        testData,
-      );
-
-      if (result.invalidToken) {
-        await this.devicesService.removeDevice(targetToken);
-      }
-
-      if (dealershipId) {
-        await this.prisma.notification.create({
-          data: {
-            id: notificationId,
-            dealershipId,
-            type: 'general',
-            title: testTitle,
-            body: testBody,
-            data: testData,
-          },
-        });
-      }
-
-      return {
-        success: result.success,
-        messageId: result.messageId,
-        error: result.error,
-        invalid_token_deleted: Boolean(result.invalidToken),
-      };
-    }
-
-    if (!dealershipId) {
-      throw new BadRequestException('Dealership ID yoki token berilishi shart');
-    }
-
-    const tokens = await this.devicesService.getDealershipTokens(dealershipId);
-    if (tokens.length === 0) {
-      return {
-        success: false,
-        message: 'Diler uchun roʻyxatdan oʻtgan qurilma tokeni topilmadi',
-      };
-    }
-
-    const invalidTokens = await this.firebase.sendMulticast(
-      tokens,
-      testTitle,
-      testBody,
-      testData,
-    );
-
-    if (invalidTokens.length > 0) {
-      await this.devicesService.removeInvalidTokens(invalidTokens);
-    }
-
-    await this.prisma.notification.create({
-      data: {
-        id: notificationId,
-        dealershipId,
-        type: 'general',
-        title: testTitle,
-        body: testBody,
-        data: testData,
-      },
-    });
-
-    return {
-      success: true,
-      sent_to_count: tokens.length - invalidTokens.length,
-      invalid_tokens_count: invalidTokens.length,
     };
   }
 
