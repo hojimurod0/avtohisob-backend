@@ -146,7 +146,6 @@ export class NotificationsService {
         page,
         limit,
       );
-  }
     }
 
     return buildPaginatedResult(formatted, total, page, limit);
@@ -256,20 +255,17 @@ export class NotificationsService {
         sale.payments,
         today,
       );
-  }
       return { sale, summary };
     });
 
     const overdueList = activeSalesWithSummary.filter(
       (s) => s.summary.overdue_amount > 0,
     );
-  }
     const dueTodayList = activeSalesWithSummary.filter((s) =>
       s.summary.schedule.some(
         (item) => isDateDueToday(item.due_date, today) && item.left > 0,
       ),
     );
-  }
 
     // 2. Bitta kunlik umumiy push xabarnoma (har bir qarzdor uchun 100 ta push spam bormasligi uchun)
     const summaryDedupeKey = `daily:push_summary:${dealershipId}:${today}`;
@@ -285,7 +281,6 @@ export class NotificationsService {
         (sum, s) => sum + s.summary.overdue_amount,
         0,
       );
-  }
 
       let title = 'Kunlik eslatma';
       const parts: string[] = [];
@@ -296,7 +291,6 @@ export class NotificationsService {
           parts.push(
             `${overdueList[0].sale.buyerName} — ${formatMoney(totalOverdue)}, ${overdueList[0].summary.overdue_days} kun`,
           );
-  }
         } else {
           title = `Kechikkan to‘lovlar: ${overdueList.length} ta mijoz`;
           parts.push(`Jami qarzdorlik: ${formatMoney(totalOverdue)}`);
@@ -323,7 +317,6 @@ export class NotificationsService {
         pushData,
         summaryDedupeKey,
       );
-  }
     }
 
     // 3. Ichki bildirishnomalar ro'yxatiga (qo'ng'iroqcha tarixi) individual saqlash
@@ -332,7 +325,6 @@ export class NotificationsService {
       today,
       activeSalesWithSummary,
     );
-  }
     await this.processDailyDueReminders(
       dealershipId,
       today,
@@ -373,7 +365,6 @@ export class NotificationsService {
             pushData,
             dedupeKey,
           );
-  }
         }
       }
     }
@@ -413,7 +404,6 @@ export class NotificationsService {
               pushData,
               dedupeKey,
             );
-  }
           }
           break;
         }
@@ -449,7 +439,6 @@ export class NotificationsService {
         body,
         finalData,
       );
-  }
 
       // Agar FCM UNREGISTERED yoki invalid desa, bazadan darhol tozalash
       if (invalidTokens.length > 0) {
@@ -473,7 +462,6 @@ export class NotificationsService {
     this.logger.log(
       `[Dealership ${dealershipId}] Notification yuborildi: ${type} - ${title}`,
     );
-  }
 
     return saved;
   }
