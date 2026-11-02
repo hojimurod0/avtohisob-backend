@@ -60,7 +60,6 @@ export class CarsService {
       created_at: car.createdAt,
       updated_at: car.updatedAt,
       days_in_stock: daysInStock,
-      total_expenses: 0,
       sale: activeSale
         ? {
             id: activeSale.id,
