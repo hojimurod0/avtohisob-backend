@@ -1,5 +1,11 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, Matches } from 'class-validator';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 export class UpdateSettingsDto {
   @ApiPropertyOptional({
@@ -20,6 +26,7 @@ export class UpdateSettingsDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(40, { message: 'Telegram chat ID 40 belgidan oshmasligi kerak' })
   accountant_telegram_chat_id?: string;
 
   @ApiPropertyOptional({ example: true, description: 'Eslatmalar yoqilganmi' })
@@ -44,5 +51,6 @@ export class UpdateSettingsDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(120, { message: 'Dilerlik nomi 120 belgidan oshmasligi kerak' })
   dealership_name?: string;
 }

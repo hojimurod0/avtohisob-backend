@@ -6,15 +6,12 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import * as fs from 'fs';
-import { join, extname } from 'path';
 import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SaleSummaryService } from '../../common/services/sale-summary.service.js';
 import { FirebaseService } from '../firebase/firebase.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
 import { CreateLegacySaleDto } from './dto/create-legacy-sale.dto.js';
-import { PromiseDateDto } from './dto/promise-date.dto.js';
 import { GetSalesDto } from './dto/get-sales.dto.js';
 import {
   parsePagination,
@@ -34,9 +31,14 @@ import {
   generateSaleReportText,
   validatePassportNumber,
   validatePassportPinfl,
-  detectImageMime,
+  splitEvenly,
 } from '../../common/helpers/format.helper.js';
 import { UpdatePassportDto } from './dto/update-passport.dto.js';
+import {
+  PassportStorageService,
+  type PassportSide,
+  type UploadedImage,
+} from '../../common/services/passport-storage.service.js';
 
 @Injectable()
 export class SalesService {
@@ -46,7 +48,23 @@ export class SalesService {
     private readonly prisma: PrismaService,
     private readonly summaryService: SaleSummaryService,
     private readonly firebase: FirebaseService,
+    private readonly storage: PassportStorageService,
   ) {}
+
+  /** Sotuv paytidagi mashina egasi (sotuvchi) ma'lumotining nusxasi — shartnomada o'zgarmay qoladi. */
+  private prevOwnerSnapshot(car: {
+    sellerName: string | null;
+    sellerPhone: string | null;
+    sellerPassport: string | null;
+    sellerPinfl: string | null;
+  }) {
+    return {
+      prevOwnerName: car.sellerName ?? '',
+      prevOwnerPhone: car.sellerPhone ?? '',
+      prevOwnerPassport: car.sellerPassport ?? '',
+      prevOwnerPinfl: car.sellerPinfl ?? '',
+    };
+  }
 
   private validateCustomSchedule(
     isPlan: boolean,
@@ -70,23 +88,9 @@ export class SalesService {
       });
     }
 
-    for (let i = 0; i < schedule.length; i++) {
-      const item = schedule[i];
-      if (!item.amount || item.amount <= 0) {
-        throw new UnprocessableEntityException({
-          code: 'INVALID_SCHEDULE_AMOUNT',
-          message: 'Oylik to‘lov summasi musbat bo‘lishi kerak',
-        });
-      }
-      if (i > 0 && item.due_date <= schedule[i - 1].due_date) {
-        throw new UnprocessableEntityException({
-          code: 'SCHEDULE_DATES_NOT_ASCENDING',
-          message: 'To‘lov sanalari ketma-ket o‘sib borishi kerak',
-        });
-      }
-    }
+    this.assertScheduleRows(schedule);
 
-    if (firstDueDateStr && schedule[0].due_date !== firstDueDateStr) {
+    if (firstDueDateStr && schedule[0]?.due_date !== firstDueDateStr) {
       throw new UnprocessableEntityException({
         code: 'FIRST_DUE_DATE_MISMATCH',
         message:
@@ -106,6 +110,55 @@ export class SalesService {
         message: 'Oylar yig‘indisi qoldiqqa teng bo‘lishi kerak',
       });
     }
+  }
+
+  /** Har bir oy summasi musbat, sanalar esa qat'iy o'sib boruvchi bo'lishi kerak. */
+  private assertScheduleRows(
+    schedule: Array<{ due_date: string; amount: number }>,
+  ) {
+    schedule.forEach((item, i) => {
+      if (!item.amount || item.amount <= 0) {
+        throw new UnprocessableEntityException({
+          code: 'INVALID_SCHEDULE_AMOUNT',
+          message: 'Oylik to‘lov summasi musbat bo‘lishi kerak',
+        });
+      }
+      if (i > 0 && item.due_date <= schedule[i - 1].due_date) {
+        throw new UnprocessableEntityException({
+          code: 'SCHEDULE_DATES_NOT_ASCENDING',
+          message: 'To‘lov sanalari ketma-ket o‘sib borishi kerak',
+        });
+      }
+    });
+  }
+
+  /**
+   * Daftardan ko'chirilgan jadval: summa yozilmagan oylarga qoldiqning taqsimlanmagan qismi teng bo'linadi.
+   * Yig'indi qoldiqqa teng bo'lishi shart emas — shartnoma jami = boshlang'ich + oylar yig'indisi.
+   * Summasi 0 bo'lib qolgan oylar (qoldiq allaqachon yopilgan) jadvalga kirmaydi.
+   */
+  private resolveLegacySchedule(
+    saleDate: string,
+    firstDueDate: string | undefined,
+    months: number,
+    financed: number,
+    rows: Array<{ due_date: string; amount?: number; paid?: boolean }>,
+  ) {
+    const dates = rows.length
+      ? rows.map((r) => r.due_date)
+      : this.summaryService.buildScheduleDates(saleDate, firstDueDate, months);
+    const amountOf = (i: number) => Number(rows[i]?.amount || 0);
+    const filled = dates.reduce((sum, _, i) => sum + amountOf(i), 0);
+    const emptyCount = dates.filter((_, i) => amountOf(i) <= 0).length;
+    const shares = splitEvenly(Math.max(0, financed - filled), emptyCount);
+
+    return dates
+      .map((due_date, i) => ({
+        due_date,
+        amount: amountOf(i) > 0 ? amountOf(i) : (shares.shift() ?? 0),
+        paid: Boolean(rows[i]?.paid),
+      }))
+      .filter((r) => r.amount > 0);
   }
 
   /**
@@ -360,10 +413,20 @@ export class SalesService {
       }
 
       // Step 2: Create Sale
+      const owner = await tx.car.findUniqueOrThrow({
+        where: { id: dto.car_id },
+        select: {
+          sellerName: true,
+          sellerPhone: true,
+          sellerPassport: true,
+          sellerPinfl: true,
+        },
+      });
       const sale = await tx.sale.create({
         data: {
           dealershipId,
           carId: dto.car_id,
+          ...this.prevOwnerSnapshot(owner),
           buyerName: dto.buyer_name,
           buyerPhone: dto.buyer_phone || '',
           passportNumber,
@@ -386,7 +449,8 @@ export class SalesService {
           financed: BigInt(planCalc.financed),
           currency: 'USD',
           note: dto.note || '',
-          status: 'ACTIVE',
+          // Naqd sotuv shu zahoti to'liq to'lanadi — shartnoma darhol yopiladi.
+          status: isPlan ? 'ACTIVE' : 'CLOSED',
           isLegacy,
         },
         include: { car: true },
@@ -634,6 +698,10 @@ export class SalesService {
       passport_pinfl: sale.passportPinfl || '',
       passport_photo: sale.passportPhoto || '',
       passport_photo_back: sale.passportPhotoBack || '',
+      prev_owner_name: sale.prevOwnerName || '',
+      prev_owner_phone: sale.prevOwnerPhone || '',
+      prev_owner_passport: sale.prevOwnerPassport || '',
+      prev_owner_pinfl: sale.prevOwnerPinfl || '',
       type: String(sale.type).toLowerCase(),
       sale_date: formatDateString(sale.saleDate),
       price: Number(sale.price),
@@ -650,10 +718,6 @@ export class SalesService {
       financed: Number(sale.financed),
       currency: sale.currency,
       note: sale.note,
-      promise_date: sale.promiseDate
-        ? formatDateString(sale.promiseDate)
-        : null,
-      promise_note: sale.promiseNote,
       status: String(sale.status).toLowerCase(),
       is_legacy: Boolean(sale.isLegacy),
       schedule:
@@ -667,42 +731,6 @@ export class SalesService {
       created_at: sale.createdAt,
       summary,
       ...(payments !== undefined ? { payments } : {}),
-    };
-  }
-
-  /**
-   * 5.2. PUT /sales/:id/promise
-   */
-  async updatePromise(dealershipId: string, id: string, dto: PromiseDateDto) {
-    const sale = await this.prisma.sale.findFirst({
-      where: { id, dealershipId },
-    });
-
-    if (!sale) {
-      throw new NotFoundException({
-        code: 'SALE_NOT_FOUND',
-        message: 'Maʼlumot topilmadi',
-      });
-    }
-
-    const promiseDate = dto.promise_date
-      ? parseDateString(dto.promise_date)
-      : null;
-
-    const updated = await this.prisma.sale.update({
-      where: { id },
-      data: {
-        promiseDate,
-        promiseNote: dto.promise_note ?? '',
-      },
-    });
-
-    return {
-      id: updated.id,
-      promise_date: updated.promiseDate
-        ? formatDateString(updated.promiseDate)
-        : null,
-      promise_note: updated.promiseNote,
     };
   }
 
@@ -768,7 +796,7 @@ export class SalesService {
       });
     });
 
-    this.deletePassportPhotoFile(dealershipId, id);
+    this.storage.remove(dealershipId, id);
 
     return { message: 'Sotuv muvaffaqiyatli bekor qilindi' };
   }
@@ -819,47 +847,6 @@ export class SalesService {
     });
 
     return { text };
-  }
-
-  private getPassportStorageDir(dealershipId: string): string {
-    const baseDir =
-      process.env.UPLOAD_DIR || join(process.cwd(), 'storage', 'passports');
-    const dir = join(baseDir, dealershipId);
-
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-
-    return dir;
-  }
-
-  private deletePassportPhotoFile(
-    dealershipId: string,
-    saleId: string,
-    side: 'front' | 'back' | 'both' = 'both',
-  ): void {
-    try {
-      const dir = this.getPassportStorageDir(dealershipId);
-      if (fs.existsSync(dir)) {
-        const files = fs.readdirSync(dir);
-        for (const file of files) {
-          if (
-            (side === 'front' || side === 'both') &&
-            file.startsWith(`${saleId}.`)
-          ) {
-            fs.unlinkSync(join(dir, file));
-          }
-          if (
-            (side === 'back' || side === 'both') &&
-            file.startsWith(`${saleId}_back.`)
-          ) {
-            fs.unlinkSync(join(dir, file));
-          }
-        }
-      }
-    } catch (err: any) {
-      this.logger.warn(`Failed to delete passport photo: ${err.message}`);
-    }
   }
 
   async updatePassport(
@@ -920,36 +907,11 @@ export class SalesService {
   async uploadPassportPhoto(
     dealershipId: string,
     id: string,
-    file?: { buffer: Buffer; mimetype: string; size: number },
+    file: UploadedImage | undefined,
+    side: PassportSide = 'front',
   ) {
-    if (!file) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_PASSPORT_PHOTO',
-        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
-      });
-    }
-
-    // Tur klient yuborgan MIME ga emas, faylning o'ziga (birinchi baytlariga) qarab aniqlanadi.
-    const detectedMime = detectImageMime(file.buffer);
-    const maxSizeBytes = 8 * 1024 * 1024;
-
-    if (!detectedMime || file.size > maxSizeBytes) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_PASSPORT_PHOTO',
-        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
-      });
-    }
-
-    const sale = await this.prisma.sale.findFirst({
-      where: { id, dealershipId },
-    });
-
-    if (!sale) {
-      throw new NotFoundException({
-        code: 'SALE_NOT_FOUND',
-        message: 'Ma‘lumot topilmadi',
-      });
-    }
+    this.storage.assertValidImage(file);
+    const sale = await this.findSaleOrThrow(dealershipId, id);
 
     if (String(sale.status).toUpperCase() === 'CANCELLED') {
       throw new ConflictException({
@@ -958,33 +920,40 @@ export class SalesService {
       });
     }
 
-    const ext =
-      detectedMime === 'image/png'
-        ? 'png'
-        : detectedMime === 'image/webp'
-          ? 'webp'
-          : 'jpg';
+    this.storage.save(dealershipId, id, side, file!);
 
-    this.deletePassportPhotoFile(dealershipId, id, 'front');
-
-    const dir = this.getPassportStorageDir(dealershipId);
-    const filename = `${id}.${ext}`;
-    const filePath = join(dir, filename);
-    fs.writeFileSync(filePath, file.buffer);
-
-    const relativeUrl = `/sales/${id}/passport-photo`;
-
+    const url = `/sales/${id}/${side === 'back' ? 'passport-photo-back' : 'passport-photo'}`;
     await this.prisma.sale.update({
       where: { id },
-      data: { passportPhoto: relativeUrl },
+      data:
+        side === 'back' ? { passportPhotoBack: url } : { passportPhoto: url },
     });
 
-    return {
-      passport_photo: relativeUrl,
-    };
+    return side === 'back'
+      ? { passport_photo_back: url }
+      : { passport_photo: url };
   }
 
-  async getPassportPhoto(dealershipId: string, id: string, res: Response) {
+  async getPassportPhoto(
+    dealershipId: string,
+    id: string,
+    side: PassportSide,
+    res: Response,
+  ) {
+    const sale = await this.findSaleOrThrow(dealershipId, id);
+    const url = side === 'back' ? sale.passportPhotoBack : sale.passportPhoto;
+
+    if (!url) {
+      throw new NotFoundException({
+        code: 'PASSPORT_PHOTO_NOT_FOUND',
+        message: 'Pasport rasmi topilmadi',
+      });
+    }
+
+    this.storage.send(dealershipId, id, side, res);
+  }
+
+  private async findSaleOrThrow(dealershipId: string, id: string) {
     const sale = await this.prisma.sale.findFirst({
       where: { id, dealershipId },
     });
@@ -996,40 +965,7 @@ export class SalesService {
       });
     }
 
-    if (!sale.passportPhoto) {
-      throw new NotFoundException({
-        code: 'PASSPORT_PHOTO_NOT_FOUND',
-        message: 'Pasport rasmi topilmadi',
-      });
-    }
-
-    const dir = this.getPassportStorageDir(dealershipId);
-    let foundFile: string | null = null;
-    if (fs.existsSync(dir)) {
-      const files = fs.readdirSync(dir);
-      for (const f of files) {
-        if (f.startsWith(`${id}.`)) {
-          foundFile = join(dir, f);
-          break;
-        }
-      }
-    }
-
-    if (!foundFile || !fs.existsSync(foundFile)) {
-      throw new NotFoundException({
-        code: 'PASSPORT_PHOTO_NOT_FOUND',
-        message: 'Pasport rasmi topilmadi',
-      });
-    }
-
-    const ext = extname(foundFile).toLowerCase();
-    let mime = 'image/jpeg';
-    if (ext === '.png') mime = 'image/png';
-    else if (ext === '.webp') mime = 'image/webp';
-
-    res.setHeader('Content-Type', mime);
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    return res.sendFile(foundFile);
+    return sale;
   }
 
   async migratePassportNotes(dealershipId?: string) {
@@ -1075,159 +1011,6 @@ export class SalesService {
     };
   }
 
-  async uploadPassportPhotoBack(
-    dealershipId: string,
-    id: string,
-    file?: { buffer: Buffer; mimetype: string; size: number },
-  ) {
-    if (!file) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_PASSPORT_PHOTO',
-        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
-      });
-    }
-
-    // Tur klient yuborgan MIME ga emas, faylning o'ziga (birinchi baytlariga) qarab aniqlanadi.
-    const detectedMime = detectImageMime(file.buffer);
-    const maxSizeBytes = 8 * 1024 * 1024;
-
-    if (!detectedMime || file.size > maxSizeBytes) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_PASSPORT_PHOTO',
-        message: "Rasm JPG/PNG formatda va 8 MB dan kichik bo'lishi kerak",
-      });
-    }
-
-    const sale = await this.prisma.sale.findFirst({
-      where: { id, dealershipId },
-    });
-
-    if (!sale) {
-      throw new NotFoundException({
-        code: 'SALE_NOT_FOUND',
-        message: 'Ma‘lumot topilmadi',
-      });
-    }
-
-    if (String(sale.status).toUpperCase() === 'CANCELLED') {
-      throw new ConflictException({
-        code: 'SALE_ALREADY_CANCELLED',
-        message: "Bekor qilingan sotuvga rasm yuklab bo'lmaydi",
-      });
-    }
-
-    const ext =
-      detectedMime === 'image/png'
-        ? 'png'
-        : detectedMime === 'image/webp'
-          ? 'webp'
-          : 'jpg';
-
-    this.deletePassportPhotoFile(dealershipId, id, 'back');
-
-    const dir = this.getPassportStorageDir(dealershipId);
-    const filename = `${id}_back.${ext}`;
-    const filePath = join(dir, filename);
-    fs.writeFileSync(filePath, file.buffer);
-
-    const relativeUrl = `/sales/${id}/passport-photo-back`;
-
-    await this.prisma.sale.update({
-      where: { id },
-      data: { passportPhotoBack: relativeUrl },
-    });
-
-    return {
-      passport_photo_back: relativeUrl,
-    };
-  }
-
-  async getPassportPhotoBack(dealershipId: string, id: string, res: Response) {
-    const sale = await this.prisma.sale.findFirst({
-      where: { id, dealershipId },
-    });
-
-    if (!sale) {
-      throw new NotFoundException({
-        code: 'SALE_NOT_FOUND',
-        message: 'Ma‘lumot topilmadi',
-      });
-    }
-
-    if (!sale.passportPhotoBack) {
-      throw new NotFoundException({
-        code: 'PASSPORT_PHOTO_NOT_FOUND',
-        message: 'Pasport rasmi topilmadi',
-      });
-    }
-
-    const dir = this.getPassportStorageDir(dealershipId);
-    let foundFile: string | null = null;
-    if (fs.existsSync(dir)) {
-      const files = fs.readdirSync(dir);
-      for (const f of files) {
-        if (f.startsWith(`${id}_back.`)) {
-          foundFile = join(dir, f);
-          break;
-        }
-      }
-    }
-
-    if (!foundFile || !fs.existsSync(foundFile)) {
-      throw new NotFoundException({
-        code: 'PASSPORT_PHOTO_NOT_FOUND',
-        message: 'Pasport rasmi topilmadi',
-      });
-    }
-
-    const ext = extname(foundFile).toLowerCase();
-    let mime = 'image/jpeg';
-    if (ext === '.png') mime = 'image/png';
-    else if (ext === '.webp') mime = 'image/webp';
-
-    res.setHeader('Content-Type', mime);
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    return res.sendFile(foundFile);
-  }
-
-  async cleanupTestData(dealershipId: string) {
-    const dummyNames = ['Wwssss', 'Aaaaaa', 'Hyyy', 'test', 'asdf', 'qwerty'];
-
-    const sales = await this.prisma.sale.findMany({
-      where: { dealershipId },
-      include: { car: true },
-    });
-
-    const testSales = sales.filter((s: any) => {
-      const name = (s.buyerName || '').trim().toLowerCase();
-      const phone = (s.buyerPhone || '').trim();
-      if (dummyNames.some((d) => name.includes(d.toLowerCase()))) return true;
-      if (/(.)\1{3,}/.test(name)) return true;
-      if (phone === '+998999999999' || phone === '+998000000000') return true;
-      return false;
-    });
-
-    let cleanedCount = 0;
-    for (const sale of testSales) {
-      await this.prisma.payment.deleteMany({ where: { saleId: sale.id } });
-      this.deletePassportPhotoFile(dealershipId, sale.id, 'both');
-      await this.prisma.sale.delete({ where: { id: sale.id } });
-      if (sale.carId) {
-        await this.prisma.car
-          .update({
-            where: { id: sale.carId },
-            data: { status: 'STOCK' },
-          })
-          .catch(() => null);
-      }
-      cleanedCount++;
-    }
-
-    return {
-      found: testSales.length,
-      cleaned: cleanedCount,
-    };
-  }
   /**
    * POST /sales/legacy - Bitta soʻrovda avvalgi mashina, sotuv va toʻlovlarni saqlash
    */
@@ -1236,7 +1019,7 @@ export class SalesService {
 
     const carData = dto.car;
     const saleData = dto.sale;
-    const schedule = dto.schedule || [];
+    const rawSchedule = dto.schedule || [];
 
     // Validate sale date
     if (saleData.sale_date < '2023-01-01' || saleData.sale_date > todayStr) {
@@ -1270,17 +1053,39 @@ export class SalesService {
     }
 
     const isPlan = downPayment < price;
-    const months = isPlan ? Number(saleData.months || schedule.length || 0) : 0;
+    const requestedMonths = Number(saleData.months || rawSchedule.length || 0);
+
+    if (isPlan && (requestedMonths < 1 || requestedMonths > 120)) {
+      throw new UnprocessableEntityException({
+        code: 'INVALID_MONTHS',
+        message: 'Qoldiq bor: nasiya muddati 1 dan 120 oygacha boʻlishi kerak',
+      });
+    }
+
+    if (
+      isPlan &&
+      rawSchedule.length &&
+      rawSchedule.length !== requestedMonths
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'SCHEDULE_LENGTH_MISMATCH',
+        message: `Jadvaldagi oylar soni (${rawSchedule.length}) shartnoma muddatiga (${requestedMonths}) teng bo‘lishi kerak`,
+      });
+    }
+
+    const schedule = isPlan
+      ? this.resolveLegacySchedule(
+          saleData.sale_date,
+          saleData.first_due_date,
+          requestedMonths,
+          price - downPayment,
+          rawSchedule,
+        )
+      : [];
+    const months = schedule.length;
 
     if (isPlan) {
-      this.validateCustomSchedule(
-        isPlan,
-        price,
-        downPayment,
-        months,
-        saleData.first_due_date,
-        schedule,
-      );
+      this.assertScheduleRows(schedule);
 
       for (const item of schedule) {
         if (item.paid && item.due_date > todayStr) {
@@ -1297,6 +1102,8 @@ export class SalesService {
       saleData.passport_number,
     );
     const cleanPassportPinfl = validatePassportPinfl(saleData.passport_pinfl);
+    const sellerPassport = validatePassportNumber(carData.seller_passport);
+    const sellerPinfl = validatePassportPinfl(carData.seller_pinfl);
 
     const result = await this.prisma.$transaction(async (tx) => {
       // 1. Create Car with status SOLD, createdAt = saleDate
@@ -1312,6 +1119,8 @@ export class SalesService {
           status: 'SOLD',
           sellerName: (carData.seller_name || '').trim(),
           sellerPhone: (carData.seller_phone || '').trim(),
+          sellerPassport,
+          sellerPinfl,
           createdAt: saleDate,
         },
       });
@@ -1330,12 +1139,13 @@ export class SalesService {
         isPlan && schedule.length > 0
           ? Number(schedule[schedule.length - 1].amount)
           : 0;
-      const financed = isPlan ? price - downPayment : 0;
+      const financed = schedule.reduce((sum, r) => sum + r.amount, 0);
 
       const sale = await tx.sale.create({
         data: {
           dealershipId,
           carId: car.id,
+          ...this.prevOwnerSnapshot(car),
           buyerName: saleData.buyer_name,
           buyerPhone: saleData.buyer_phone || '',
           passportNumber: cleanPassportNumber,
@@ -1370,14 +1180,17 @@ export class SalesService {
         });
       }
 
-      // 4. Down payment
-      let receiptCounter =
-        (
-          await tx.dealership.findUnique({
-            where: { id: dealershipId },
-            select: { receiptCounter: true },
-          })
-        )?.receiptCounter || 0;
+      // 4. Kvitansiya raqamlari bitta atomik oshirish bilan band qilinadi —
+      //    bir vaqtdagi boshqa sotuv/to'lov bilan raqamlar to'qnashmaydi.
+      const receiptsNeeded =
+        (downPayment > 0 || !isPlan ? 1 : 0) +
+        (isPlan ? schedule.filter((r) => r.paid).length : 0);
+      const { receiptCounter: lastReceipt } = await tx.dealership.update({
+        where: { id: dealershipId },
+        data: { receiptCounter: { increment: receiptsNeeded } },
+        select: { receiptCounter: true },
+      });
+      let receiptCounter = lastReceipt - receiptsNeeded;
 
       const createdPayments: any[] = [];
 
@@ -1427,18 +1240,12 @@ export class SalesService {
         }
       }
 
-      // Update dealership receipt counter
-      await tx.dealership.update({
-        where: { id: dealershipId },
-        data: { receiptCounter },
-      });
-
       // Check if all schedule items paid or cash sale -> mark CLOSED
       const totalPaid = createdPayments.reduce(
         (s, p) => s + Number(p?.amount || 0),
         0,
       );
-      if (totalPaid >= price) {
+      if (totalPaid >= downPayment + financed || !isPlan) {
         await tx.sale.update({
           where: { id: sale.id },
           data: { status: 'CLOSED' },
@@ -1463,7 +1270,7 @@ export class SalesService {
         },
       });
 
-      return { car, sale, createdPayments };
+      return { sale };
     });
 
     return this.getSaleById(dealershipId, result.sale.id);

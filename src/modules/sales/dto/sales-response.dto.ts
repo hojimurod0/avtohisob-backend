@@ -63,6 +63,21 @@ export class SaleItemDto {
   @ApiProperty({ example: '/sales/uuid/passport-photo-back' })
   passport_photo_back!: string;
 
+  @ApiProperty({
+    example: 'Akmal Zokirov',
+    description: 'Sotuv paytidagi mashina egasi (sotuvchi)',
+  })
+  prev_owner_name!: string;
+
+  @ApiProperty({ example: '+998901234567' })
+  prev_owner_phone!: string;
+
+  @ApiProperty({ example: 'AB1234567' })
+  prev_owner_passport!: string;
+
+  @ApiProperty({ example: '31234567890123' })
+  prev_owner_pinfl!: string;
+
   @ApiProperty({ example: 'plan', enum: ['cash', 'plan'] })
   type!: string;
 
@@ -98,12 +113,6 @@ export class SaleItemDto {
 
   @ApiPropertyOptional({ example: '' })
   note?: string;
-
-  @ApiPropertyOptional({ example: null, nullable: true })
-  promise_date?: string | null;
-
-  @ApiPropertyOptional({ example: '' })
-  promise_note?: string;
 
   @ApiProperty({ example: 'active', enum: ['active', 'closed', 'cancelled'] })
   status!: string;

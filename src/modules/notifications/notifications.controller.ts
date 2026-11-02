@@ -1,5 +1,4 @@
 import {
-  Body,
   Controller,
   Get,
   Param,
@@ -17,9 +16,6 @@ import {
 } from '@nestjs/swagger';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
-import { MaintenanceGuard } from '../../common/guards/maintenance.guard.js';
-import { getTashkentToday } from '../../common/helpers/tashkent-date.helper.js';
-import { TestPushDto } from './dto/test-push.dto.js';
 import { GetNotificationsDto } from './dto/get-notifications.dto.js';
 import { PaginatedNotificationsResponseDto } from './dto/notifications-response.dto.js';
 import { NotificationsService } from './notifications.service.js';
@@ -63,44 +59,5 @@ export class NotificationsController {
   @ApiResponse({ status: 200, description: 'Barcha xabarlar oʻqildi' })
   async markAllAsRead(@CurrentDealershipId() dealershipId: string) {
     return this.notificationsService.markAllAsRead(dealershipId);
-  }
-
-  @UseGuards(MaintenanceGuard)
-  @Post('test-push')
-  @ApiOperation({
-    summary: 'Sinov push xabari yuborish (FCM va qurilmani tekshirish)',
-    description:
-      'Token berilsa oʻsha tokenga, berilmasa joriy dilerning roʻyxatdan oʻtgan qurilmalariga sinov push xabari yuboradi.',
-  })
-  async sendTestPush(
-    @CurrentDealershipId() dealershipId: string,
-    @Body() dto: TestPushDto,
-  ) {
-    return this.notificationsService.sendTestPush(
-      dealershipId,
-      dto.token,
-      dto.title,
-      dto.body,
-    );
-  }
-
-  @UseGuards(MaintenanceGuard)
-  @Post('trigger-reminders')
-  @ApiOperation({
-    summary:
-      'Kunlik bildirishnomalarni darhol hisoblash va yuborish (test/QA uchun)',
-    description:
-      '09:00 cron kutmasdan diler uchun kechikkan va bugun toʻlaydigan mijozlar boʻyicha push xabarlarni ishga tushiradi.',
-  })
-  async triggerReminders(@CurrentDealershipId() dealershipId: string) {
-    const today = getTashkentToday();
-    await this.notificationsService.processDealershipReminders(
-      dealershipId,
-      today,
-    );
-    return {
-      success: true,
-      message: `${today} sanasi uchun diler eslatmalari hisoblandi va yuborildi`,
-    };
   }
 }

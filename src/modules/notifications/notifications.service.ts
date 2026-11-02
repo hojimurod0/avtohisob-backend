@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Injectable,
   Logger,
   NotFoundException,
@@ -25,6 +24,8 @@ import {
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
+  /** Diler → eslatmalar oxirgi marta ishlangan kun (har 5 daqiqalik cron qayta hisoblamasin). */
+  private readonly remindedOn = new Map<string, string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -145,6 +146,7 @@ export class NotificationsService {
         page,
         limit,
       );
+  }
     }
 
     return buildPaginatedResult(formatted, total, page, limit);
@@ -195,113 +197,6 @@ export class NotificationsService {
   }
 
   /**
-   * Sinov uchun push xabar yuborish
-   */
-  async sendTestPush(
-    dealershipId?: string,
-    targetToken?: string,
-    title?: string,
-    body?: string,
-  ) {
-    const testTitle = title || 'Avto Diller Sinov';
-    const testBody =
-      body ||
-      'Firebase Cloud Messaging ulanishi muvaffaqiyatli ishga tushirildi!';
-    const notificationId = crypto.randomUUID();
-    const testData = {
-      type: 'general',
-      notification_id: notificationId,
-      screen: 'notifications',
-    };
-
-    if (targetToken) {
-      // Faqat shu dilerning o'z qurilmasiga: begona FCM tokenga ixtiyoriy matn yuborib bo'lmasin.
-      const own = dealershipId
-        ? await this.prisma.deviceToken.findFirst({
-            where: { token: targetToken, dealershipId },
-            select: { id: true },
-          })
-        : null;
-      if (!own) {
-        throw new NotFoundException({
-          code: 'DEVICE_NOT_FOUND',
-          message: 'Bu qurilma sizning hisobingizga ulanmagan',
-        });
-      }
-      const result = await this.firebase.sendToDevice(
-        targetToken,
-        testTitle,
-        testBody,
-        testData,
-      );
-
-      if (result.invalidToken) {
-        await this.devicesService.removeDevice(targetToken);
-      }
-
-      if (dealershipId) {
-        await this.prisma.notification.create({
-          data: {
-            id: notificationId,
-            dealershipId,
-            type: 'general',
-            title: testTitle,
-            body: testBody,
-            data: testData,
-          },
-        });
-      }
-
-      return {
-        success: result.success,
-        messageId: result.messageId,
-        error: result.error,
-        invalid_token_deleted: Boolean(result.invalidToken),
-      };
-    }
-
-    if (!dealershipId) {
-      throw new BadRequestException('Dealership ID yoki token berilishi shart');
-    }
-
-    const tokens = await this.devicesService.getDealershipTokens(dealershipId);
-    if (tokens.length === 0) {
-      return {
-        success: false,
-        message: 'Diler uchun roʻyxatdan oʻtgan qurilma tokeni topilmadi',
-      };
-    }
-
-    const invalidTokens = await this.firebase.sendMulticast(
-      tokens,
-      testTitle,
-      testBody,
-      testData,
-    );
-
-    if (invalidTokens.length > 0) {
-      await this.devicesService.removeInvalidTokens(invalidTokens);
-    }
-
-    await this.prisma.notification.create({
-      data: {
-        id: notificationId,
-        dealershipId,
-        type: 'general',
-        title: testTitle,
-        body: testBody,
-        data: testData,
-      },
-    });
-
-    return {
-      success: true,
-      sent_to_count: tokens.length - invalidTokens.length,
-      invalid_tokens_count: invalidTokens.length,
-    };
-  }
-
-  /**
    * 7.2. Automated Cron job: har 5 daqiqada tekshiradi
    * Har kuni soat 09:00 da (Toshkent vaqti) har bir dilerga xabarlar yuboriladi
    */
@@ -322,10 +217,15 @@ export class NotificationsService {
           .map(Number);
         const dealerTotalMinutes = rHours * 60 + rMinutes;
 
-        // Check if current time falls within this 5-minute window (0 to 4 minutes difference)
-        const diff = currentTotalMinutes - dealerTotalMinutes;
-        if (diff >= 0 && diff < 5) {
+        // Eslatma vaqti kelgan bo'lsa va bugun hali ishlanmagan bo'lsa — yuboriladi.
+        // Server o'sha daqiqada o'chiq bo'lsa ham qayta yongach o'sha kuni yetkaziladi;
+        // takroriy xabarlar dedupeKey (kun bo'yicha) orqali to'siladi.
+        if (
+          currentTotalMinutes >= dealerTotalMinutes &&
+          this.remindedOn.get(dealer.id) !== today
+        ) {
           await this.processDealershipReminders(dealer.id, today);
+          this.remindedOn.set(dealer.id, today);
         }
       }
     } catch (error: any) {
@@ -356,17 +256,20 @@ export class NotificationsService {
         sale.payments,
         today,
       );
+  }
       return { sale, summary };
     });
 
     const overdueList = activeSalesWithSummary.filter(
       (s) => s.summary.overdue_amount > 0,
     );
+  }
     const dueTodayList = activeSalesWithSummary.filter((s) =>
       s.summary.schedule.some(
         (item) => isDateDueToday(item.due_date, today) && item.left > 0,
       ),
     );
+  }
 
     // 2. Bitta kunlik umumiy push xabarnoma (har bir qarzdor uchun 100 ta push spam bormasligi uchun)
     const summaryDedupeKey = `daily:push_summary:${dealershipId}:${today}`;
@@ -382,6 +285,7 @@ export class NotificationsService {
         (sum, s) => sum + s.summary.overdue_amount,
         0,
       );
+  }
 
       let title = 'Kunlik eslatma';
       const parts: string[] = [];
@@ -392,6 +296,7 @@ export class NotificationsService {
           parts.push(
             `${overdueList[0].sale.buyerName} — ${formatMoney(totalOverdue)}, ${overdueList[0].summary.overdue_days} kun`,
           );
+  }
         } else {
           title = `Kechikkan to‘lovlar: ${overdueList.length} ta mijoz`;
           parts.push(`Jami qarzdorlik: ${formatMoney(totalOverdue)}`);
@@ -418,6 +323,7 @@ export class NotificationsService {
         pushData,
         summaryDedupeKey,
       );
+  }
     }
 
     // 3. Ichki bildirishnomalar ro'yxatiga (qo'ng'iroqcha tarixi) individual saqlash
@@ -426,12 +332,8 @@ export class NotificationsService {
       today,
       activeSalesWithSummary,
     );
+  }
     await this.processDailyDueReminders(
-      dealershipId,
-      today,
-      activeSalesWithSummary,
-    );
-    await this.processPromiseReminders(
       dealershipId,
       today,
       activeSalesWithSummary,
@@ -471,6 +373,7 @@ export class NotificationsService {
             pushData,
             dedupeKey,
           );
+  }
         }
       }
     }
@@ -510,48 +413,9 @@ export class NotificationsService {
               pushData,
               dedupeKey,
             );
+  }
           }
           break;
-        }
-      }
-    }
-  }
-
-  /**
-   * Bugun to'lashga va'da berganlar
-   */
-  private async processPromiseReminders(
-    dealershipId: string,
-    today: string,
-    salesData: Array<{ sale: any; summary: any }>,
-  ) {
-    for (const { sale, summary } of salesData) {
-      if (sale.promiseDate) {
-        const pDateStr = formatDateString(sale.promiseDate);
-        if (pDateStr === today && summary.remaining > 0) {
-          const dedupeKey = `daily:promise:${dealershipId}:${sale.id}:${today}`;
-          const existing = await this.prisma.notification.findUnique({
-            where: { dedupeKey },
-          });
-
-          if (!existing) {
-            const title = 'Bugun to‘lov vaʼdasi';
-            const body = `${sale.buyerName} bugun to‘lashga vaʼda bergan (qarz: ${formatMoney(summary.remaining)})`;
-            const pushData = {
-              type: 'due_today',
-              sale_id: String(sale.id),
-              screen: 'contract',
-            };
-
-            await this.sendAndSaveNotification(
-              dealershipId,
-              'due_today',
-              title,
-              body,
-              pushData,
-              dedupeKey,
-            );
-          }
         }
       }
     }
@@ -585,6 +449,7 @@ export class NotificationsService {
         body,
         finalData,
       );
+  }
 
       // Agar FCM UNREGISTERED yoki invalid desa, bazadan darhol tozalash
       if (invalidTokens.length > 0) {
@@ -608,6 +473,7 @@ export class NotificationsService {
     this.logger.log(
       `[Dealership ${dealershipId}] Notification yuborildi: ${type} - ${title}`,
     );
+  }
 
     return saved;
   }

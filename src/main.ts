@@ -14,6 +14,7 @@ import { AppConfigService } from './config/app-config.service.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { validationExceptionFactory } from './common/pipes/validation-exception.factory.js';
 
 /** Parolni solishtirish vaqtiga qarab taxmin qilib bo'lmasin. */
 function safeEqual(a: string, b: string): boolean {
@@ -45,11 +46,16 @@ async function bootstrap() {
 
   // CORS
   const configuredOrigins = configService.server.allowedOrigins;
+  // Lokal ishlab chiqish manzillari faqat development rejimida ruxsat etiladi.
   const defaultAllowedOrigins = [
     'https://avto-diler-frontend.vercel.app',
-    'https://api.avtodiller.uz',
-    'http://localhost:3000',
-    'http://localhost:5173',
+    ...(configService.server.isProd
+      ? []
+      : [
+          'http://localhost:3000',
+          'http://localhost:5173',
+          'http://localhost:5190',
+        ]),
   ];
 
   app.enableCors({
@@ -115,6 +121,7 @@ async function bootstrap() {
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: false,
+      exceptionFactory: validationExceptionFactory,
       transformOptions: {
         enableImplicitConversion: true,
       },

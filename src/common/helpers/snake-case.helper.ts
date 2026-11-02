@@ -8,7 +8,7 @@ const DATE_ONLY_KEYS = new Set([
   'date',
   'sale_date',
   'first_due_date',
-  'promise_date',
+
   'due_date',
 ]);
 

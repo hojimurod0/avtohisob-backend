@@ -21,22 +21,6 @@ export class SyncImportDto {
   cars?: any[];
 
   @ApiPropertyOptional({
-    description: 'Lokal SQLite expenses jadvali yozuvlari',
-    example: [
-      {
-        id: 1,
-        car_id: 1,
-        amount: 1500000,
-        note: 'Moy almashtirish',
-        date: '2026-10-10',
-      },
-    ],
-  })
-  @IsOptional()
-  @IsArray()
-  expenses?: any[];
-
-  @ApiPropertyOptional({
     description: 'Lokal SQLite sales jadvali yozuvlari',
     example: [
       {
