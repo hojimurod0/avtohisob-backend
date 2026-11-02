@@ -213,7 +213,7 @@ export interface OverdueSaleSource {
   buyerName: string;
   buyerPhone: string;
   car: { model: string; plate: string };
-  promiseDate?: Date | string | null;
+
 }
 
 /**
@@ -234,7 +234,7 @@ export function formatOverdueItem(
     },
     amount,
     overdue_days: overdueDays,
-    promise_date: sale.promiseDate ? formatDateString(sale.promiseDate) : null,
+
   };
 }
 

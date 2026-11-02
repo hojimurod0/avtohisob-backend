@@ -66,7 +66,6 @@ model Dealership {
   refreshTokens RefreshToken[]
   deviceTokens  DeviceToken[]
   cars          Car[]
-  carExpenses   CarExpense[]
   sales         Sale[]
   payments      Payment[]
   notifications Notification[]
@@ -108,31 +107,13 @@ model Car {
   updatedAt               DateTime  @updatedAt @map("updated_at")
   deletedAt               DateTime? @map("deleted_at")
 
-  dealership Dealership   @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
-  expenses   CarExpense[]
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
   sales      Sale[]
 
   @@index([dealershipId])
   @@index([dealershipId, status])
   @@index([dealershipId, plateNormalized])
   @@map("cars")
-}
-
-model CarExpense {
-  id           String   @id @default(uuid())
-  dealershipId String   @map("dealership_id")
-  carId        String   @map("car_id")
-  date         DateTime @db.Date
-  title        String   @db.VarChar(120)
-  amount       BigInt
-  createdAt    DateTime @default(now()) @map("created_at")
-
-  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
-  car        Car        @relation(fields: [carId], references: [id], onDelete: Cascade)
-
-  @@index([dealershipId])
-  @@index([carId])
-  @@map("car_expenses")
 }
 
 model Sale {
@@ -145,7 +126,6 @@ model Sale {
   passportPinfl     String     @default("") @map("passport_pinfl") @db.VarChar(14)
   passportPhoto     String     @default("") @map("passport_photo")
   passportPhotoBack String     @default("") @map("passport_photo_back")
-  // Sotuv paytidagi mashina egasi (sotuvchi) — keyin mashina ma'lumoti o'zgarsa ham shartnomada asl holi qoladi
   prevOwnerName     String     @default("") @map("prev_owner_name") @db.VarChar(80)
   prevOwnerPhone    String     @default("") @map("prev_owner_phone") @db.VarChar(13)
   prevOwnerPassport String     @default("") @map("prev_owner_passport") @db.VarChar(16)
@@ -164,8 +144,6 @@ model Sale {
   currency          String     @default("USD") @db.VarChar(3)
   note              String     @default("") @db.Text
   isLegacy          Boolean    @default(false) @map("is_legacy")
-  promiseDate       DateTime?  @map("promise_date") @db.Date
-  promiseNote       String     @default("") @map("promise_note") @db.Text
   status            SaleStatus @default(ACTIVE)
   cancelledAt       DateTime?  @map("cancelled_at")
   createdAt         DateTime   @default(now()) @map("created_at")

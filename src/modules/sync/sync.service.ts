@@ -18,12 +18,11 @@ export class SyncService {
     dto: SyncImportDto,
   ) {
     this.logger.log(
-      `Starting local data import for dealership ${dealershipId}: ${dto.cars?.length || 0} cars, ${dto.sales?.length || 0} sales, ${dto.payments?.length || 0} payments, ${dto.expenses?.length || 0} expenses`,
+      `Starting local data import for dealership ${dealershipId}: ${dto.cars?.length || 0} cars, ${dto.sales?.length || 0} sales, ${dto.payments?.length || 0} payments`,
     );
 
     const result = await this.prisma.$transaction(
       async (tx) => {
-        // 1. Fetch latest saved sync map for idempotency
         const existingSyncLog = await tx.auditLog.findFirst({
           where: { dealershipId, action: 'sync.import_map' },
           orderBy: { id: 'desc' },
@@ -33,15 +32,12 @@ export class SyncService {
           cars: Record<string, string>;
           sales: Record<string, string>;
           payments: Record<string, string>;
-          expenses: Record<string, string>;
         } = (existingSyncLog?.payload as any) || {
           cars: {},
           sales: {},
           payments: {},
-          expenses: {},
         };
 
-        // 2. Import Cars
         if (dto.cars && Array.isArray(dto.cars)) {
           for (const c of dto.cars) {
             const localId = String(c.id);
@@ -71,34 +67,6 @@ export class SyncService {
           }
         }
 
-        // 3. Import Expenses
-        if (dto.expenses && Array.isArray(dto.expenses)) {
-          for (const e of dto.expenses) {
-            const localId = String(e.id);
-            if (savedMap.expenses[localId]) continue;
-
-            const serverCarId = savedMap.cars[String(e.car_id)];
-            if (!serverCarId) continue;
-
-            const amount = BigInt(Math.round(Number(e.amount || 0)));
-            const date = e.date ? parseDateString(e.date) : new Date();
-            const title = e.note || e.title || 'Xarajat';
-
-            const newExpense = await tx.carExpense.create({
-              data: {
-                dealershipId,
-                carId: serverCarId,
-                amount,
-                date,
-                title,
-              },
-            });
-
-            savedMap.expenses[localId] = newExpense.id;
-          }
-        }
-
-        // 4. Import Sales
         if (dto.sales && Array.isArray(dto.sales)) {
           for (const s of dto.sales) {
             const localId = String(s.id);
@@ -132,10 +100,6 @@ export class SyncService {
               statusUpper === 'CLOSED' || statusUpper === 'CANCELLED'
                 ? statusUpper
                 : 'ACTIVE';
-            const promiseDate = s.promise_date
-              ? parseDateString(s.promise_date)
-              : null;
-            const promiseNote = s.promise_note || '';
             const note = s.note || '';
 
             const newSale = await tx.sale.create({
@@ -155,8 +119,6 @@ export class SyncService {
                 lastPayment,
                 financed,
                 status: status as any,
-                promiseDate,
-                promiseNote,
                 note,
               },
             });
@@ -165,7 +127,6 @@ export class SyncService {
           }
         }
 
-        // 5. Import Payments
         if (dto.payments && Array.isArray(dto.payments)) {
           for (const p of dto.payments) {
             const localId = String(p.id);
@@ -219,7 +180,6 @@ export class SyncService {
           }
         }
 
-        // 6. Record updated sync map for idempotency
         await tx.auditLog.create({
           data: {
             dealershipId,

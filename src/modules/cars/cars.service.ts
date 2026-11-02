@@ -8,12 +8,10 @@ import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
 import { UpdateCarDto } from './dto/update-car.dto.js';
-import { CreateExpenseDto } from './dto/create-expense.dto.js';
 import {
   diffInDays,
   formatDateString,
   getTashkentToday,
-  parseDateString,
 } from '../../common/helpers/tashkent-date.helper.js';
 import {
   isSpecialPlate,
@@ -32,7 +30,6 @@ import {
   type UploadedImage,
 } from '../../common/services/passport-storage.service.js';
 
-/** Sotuvchi pasport fayllari sotuv fayllari bilan bir papkada — nomlar to'qnashmasligi uchun prefiks. */
 const carPhotoKey = (carId: string) => `car_${carId}`;
 
 @Injectable()
@@ -46,7 +43,6 @@ export class CarsService {
     car: any,
     daysInStock: number,
     activeSale?: any,
-    expenses?: any[],
   ) {
     return {
       id: car.id,
@@ -64,20 +60,7 @@ export class CarsService {
       created_at: car.createdAt,
       updated_at: car.updatedAt,
       days_in_stock: daysInStock,
-      total_expenses: (car.expenses ?? []).reduce(
-        (sum: number, e: { amount: bigint }) => sum + Number(e.amount),
-        0,
-      ),
-      ...(expenses !== undefined
-        ? {
-            expenses: expenses.map((e) => ({
-              id: e.id,
-              date: formatDateString(e.date),
-              title: e.title,
-              amount: Number(e.amount),
-            })),
-          }
-        : {}),
+      total_expenses: 0,
       sale: activeSale
         ? {
             id: activeSale.id,
@@ -127,7 +110,6 @@ export class CarsService {
         skip,
         take: limit,
         include: {
-          expenses: { select: { amount: true } },
           sales: {
             where: { status: { in: ['ACTIVE', 'CLOSED'] } },
             select: {
@@ -162,9 +144,6 @@ export class CarsService {
     const car = await this.prisma.car.findFirst({
       where: { id, dealershipId, deletedAt: null },
       include: {
-        expenses: {
-          orderBy: { date: 'desc' },
-        },
         sales: {
           where: { status: { in: ['ACTIVE', 'CLOSED'] } },
           select: {
@@ -191,13 +170,12 @@ export class CarsService {
     const daysInStock = Math.max(0, diffInDays(today, createdAtStr));
     const activeSale = car.sales?.[0] || null;
 
-    return this.formatCar(car, daysInStock, activeSale, car.expenses);
+    return this.formatCar(car, daysInStock, activeSale);
   }
 
   async createCar(dealershipId: string, dto: CreateCarDto) {
     const plateNormalized = normalizePlate(dto.plate);
 
-    // Check if duplicate plate exists in stock (only for real, non-special license plates)
     if (!isSpecialPlate(plateNormalized)) {
       const existingInStock = await this.prisma.car.findFirst({
         where: {
@@ -273,7 +251,6 @@ export class CarsService {
     }
 
     if (String(car.status).toUpperCase() !== 'STOCK') {
-      // Sotilgan mashinada ham seller_* ni tahrirlash mumkin bo'lsin (boshqa maydonlar — eski qoida).
       if (
         dto.model !== undefined ||
         dto.year !== undefined ||
@@ -356,8 +333,6 @@ export class CarsService {
       });
     }
 
-    // Bekor qilingan sotuvlari bo'lgan mashina tarixi (shartnoma, to'lovlar, kvitansiyalar) saqlanib qolishi uchun
-    // faqat yashiriladi (deletedAt). Hech qachon sotilmagan mashina bazadan butunlay o'chiriladi.
     const hasHistory =
       (await this.prisma.sale.count({ where: { carId: id } })) > 0;
 
@@ -365,7 +340,6 @@ export class CarsService {
       if (hasHistory) {
         await tx.car.update({ where: { id }, data: { deletedAt: new Date() } });
       } else {
-        await tx.carExpense.deleteMany({ where: { carId: id } });
         await tx.car.delete({ where: { id } });
       }
 
@@ -387,84 +361,6 @@ export class CarsService {
     if (!hasHistory) this.storage.remove(dealershipId, carPhotoKey(id));
 
     return { message: 'Mashina muvaffaqiyatli o‘chirildi' };
-  }
-
-  async getExpenses(dealershipId: string, carId: string) {
-    const car = await this.prisma.car.findFirst({
-      where: { id: carId, dealershipId, deletedAt: null },
-    });
-
-    if (!car) {
-      throw new NotFoundException({
-        code: 'CAR_NOT_FOUND',
-        message: 'Maʼlumot topilmadi',
-      });
-    }
-
-    const expenses = await this.prisma.carExpense.findMany({
-      where: { carId, dealershipId },
-      orderBy: { date: 'desc' },
-    });
-
-    return expenses.map((e) => ({
-      id: e.id,
-      car_id: e.carId,
-      date: formatDateString(e.date),
-      title: e.title,
-      amount: Number(e.amount),
-      created_at: e.createdAt,
-    }));
-  }
-
-  async addExpense(dealershipId: string, carId: string, dto: CreateExpenseDto) {
-    const car = await this.prisma.car.findFirst({
-      where: { id: carId, dealershipId, deletedAt: null },
-    });
-
-    if (!car) {
-      throw new NotFoundException({
-        code: 'CAR_NOT_FOUND',
-        message: 'Maʼlumot topilmadi',
-      });
-    }
-
-    const expense = await this.prisma.carExpense.create({
-      data: {
-        dealershipId,
-        carId,
-        date: parseDateString(dto.date),
-        title: dto.title,
-        amount: BigInt(dto.amount),
-      },
-    });
-
-    return {
-      id: expense.id,
-      car_id: expense.carId,
-      date: formatDateString(expense.date),
-      title: expense.title,
-      amount: Number(expense.amount),
-      created_at: expense.createdAt,
-    };
-  }
-
-  async deleteExpense(dealershipId: string, expenseId: string) {
-    const expense = await this.prisma.carExpense.findFirst({
-      where: { id: expenseId, dealershipId },
-    });
-
-    if (!expense) {
-      throw new NotFoundException({
-        code: 'EXPENSE_NOT_FOUND',
-        message: 'Xarajat topilmadi',
-      });
-    }
-
-    await this.prisma.carExpense.delete({
-      where: { id: expenseId },
-    });
-
-    return { message: 'Xarajat muvaffaqiyatli oʻchirildi' };
   }
 
   async uploadSellerPassportPhoto(

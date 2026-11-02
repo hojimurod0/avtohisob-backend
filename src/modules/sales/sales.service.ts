@@ -12,7 +12,6 @@ import { SaleSummaryService } from '../../common/services/sale-summary.service.j
 import { FirebaseService } from '../firebase/firebase.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
 import { CreateLegacySaleDto } from './dto/create-legacy-sale.dto.js';
-import { PromiseDateDto } from './dto/promise-date.dto.js';
 import { GetSalesDto } from './dto/get-sales.dto.js';
 import {
   parsePagination,
@@ -719,10 +718,6 @@ export class SalesService {
       financed: Number(sale.financed),
       currency: sale.currency,
       note: sale.note,
-      promise_date: sale.promiseDate
-        ? formatDateString(sale.promiseDate)
-        : null,
-      promise_note: sale.promiseNote,
       status: String(sale.status).toLowerCase(),
       is_legacy: Boolean(sale.isLegacy),
       schedule:
@@ -736,42 +731,6 @@ export class SalesService {
       created_at: sale.createdAt,
       summary,
       ...(payments !== undefined ? { payments } : {}),
-    };
-  }
-
-  /**
-   * 5.2. PUT /sales/:id/promise
-   */
-  async updatePromise(dealershipId: string, id: string, dto: PromiseDateDto) {
-    const sale = await this.prisma.sale.findFirst({
-      where: { id, dealershipId },
-    });
-
-    if (!sale) {
-      throw new NotFoundException({
-        code: 'SALE_NOT_FOUND',
-        message: 'Maʼlumot topilmadi',
-      });
-    }
-
-    const promiseDate = dto.promise_date
-      ? parseDateString(dto.promise_date)
-      : null;
-
-    const updated = await this.prisma.sale.update({
-      where: { id },
-      data: {
-        promiseDate,
-        promiseNote: dto.promise_note ?? '',
-      },
-    });
-
-    return {
-      id: updated.id,
-      promise_date: updated.promiseDate
-        ? formatDateString(updated.promiseDate)
-        : null,
-      promise_note: updated.promiseNote,
     };
   }
 
