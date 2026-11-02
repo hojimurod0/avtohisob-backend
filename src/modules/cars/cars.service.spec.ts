@@ -13,7 +13,6 @@ const stockCar = {
 function setup(salesCount: number, car: object | null = stockCar) {
   const tx = {
     car: { update: vi.fn(), delete: vi.fn() },
-    carExpense: { deleteMany: vi.fn() },
     auditLog: { create: vi.fn() },
   };
   const prisma: any = {

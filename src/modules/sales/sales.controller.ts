@@ -27,7 +27,6 @@ import {
 import { SalesService } from './sales.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
 import { CreateLegacySaleDto } from './dto/create-legacy-sale.dto.js';
-import { PromiseDateDto } from './dto/promise-date.dto.js';
 import { CancelSaleDto } from './dto/cancel-sale.dto.js';
 import { GetSalesDto } from './dto/get-sales.dto.js';
 import { PaginatedSalesResponseDto } from './dto/sales-response.dto.js';
@@ -38,7 +37,6 @@ import { MaintenanceGuard } from '../../common/guards/maintenance.guard.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 
-/** Pasport rasmi: 8 MB dan katta fayl xotiraga to'liq o'qilmasdan rad etiladi. */
 const PASSPORT_UPLOAD = { limits: { fileSize: 8 * 1024 * 1024, files: 1 } };
 
 @ApiTags('Sales (sotuv shartnomalari)')
@@ -113,19 +111,6 @@ export class SalesController {
     return this.salesService.getSaleById(dealershipId, id);
   }
 
-  @Put(':id/promise')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Mijoz toʻlov vaʼda sanasi va izohini kiritish',
-  })
-  async updatePromise(
-    @CurrentDealershipId() dealershipId: string,
-    @Param('id') id: string,
-    @Body() dto: PromiseDateDto,
-  ) {
-    return this.salesService.updatePromise(dealershipId, id, dto);
-  }
-
   @Roles('owner')
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)
@@ -154,7 +139,7 @@ export class SalesController {
   @Put(':id/passport')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Mijoz pasporti va JShShIR ma\u2018lumotlarini tahrirlash',
+    summary: 'Mijoz pasporti va JShShIR ma‘lumotlarini tahrirlash',
     description: 'Sotuvdan keyin pasport raqami va PINFL ni yangilash.',
   })
   async updatePassport(
@@ -204,7 +189,7 @@ export class SalesController {
   @ApiOperation({
     summary: 'Mijoz pasport rasmini olish (Faqat avtorizatsiya bilan)',
     description:
-      'Faqat o\u2018z dilerligiga tegishli sotuvning pasport rasmini qaytaradi.',
+      'Faqat o‘z dilerligiga tegishli sotuvning pasport rasmini qaytaradi.',
   })
   @ApiProduces('image/jpeg', 'image/png', 'image/webp')
   async getPassportPhoto(

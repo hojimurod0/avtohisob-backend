@@ -114,12 +114,6 @@ export class SaleItemDto {
   @ApiPropertyOptional({ example: '' })
   note?: string;
 
-  @ApiPropertyOptional({ example: null, nullable: true })
-  promise_date?: string | null;
-
-  @ApiPropertyOptional({ example: '' })
-  promise_note?: string;
-
   @ApiProperty({ example: 'active', enum: ['active', 'closed', 'cancelled'] })
   status!: string;
 
