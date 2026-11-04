@@ -56,3 +56,6 @@ avtodiler_ci
 avtodiler_ci.pub
 *.pem
 id_*
+
+# Zaxira ko'ruvchi (viewer) yig'ilgan fayli — build.mjs bilan hosil qilinadi
+scripts/backup/viewer/dist/

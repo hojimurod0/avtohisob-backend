@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
 #
-# AvtoDiler — PostgreSQL bazasining kunlik zaxira nusxasini oladi, GPG bilan
-# shifrlaydi va Telegram guruhga yuboradi.
+# AvtoDiler — PostgreSQL bazasining kunlik zaxira nusxasini oladi va Telegram guruhga yuboradi.
 #
-# Ishlatilishi:  bash db-backup.sh
-# Cron (har kuni 00:00): 0 0 * * * /opt/avtodiler/scripts/backup/db-backup.sh >> /var/log/avtodiler-backup.log 2>&1
+# Ishlatilishi:  bash db-backup.sh   (repodagi nusxadan ishga tushiriladi — export-report.mjs shu yerdan topiladi)
+# Cron (har kuni 00:00): 0 0 * * * BACKUP_ENV_FILE=/etc/avtodiler/backup.env bash /var/www/avto-diler-backend/scripts/backup/db-backup.sh >> /var/log/avtodiler-backup.log 2>&1
+# Sinov (Telegram'ga yubormaydi, xabarlarni ekranga chiqaradi): DRY_RUN=1 bash db-backup.sh
 #
-# Sozlamalar quyidagi fayldan o'qiladi (repoda emas — serverda, 600 ruxsat bilan):
-#   /etc/avtodiler/backup.env
-# Namuna: scripts/backup/backup.env.example
+# Sozlamalar BACKUP_ENV_FILE (standart: /etc/avtodiler/backup.env) faylidan o'qiladi —
+# u repoda emas, serverda, 600 ruxsat bilan turadi. Namuna: scripts/backup/backup.env.example
 #
-# Talab qilinadigan dastur(lar): pg_dump, pg_restore, gpg, curl, sha256sum, split, flock
-set -euo pipefail
+# Har kuni ikki fayl yuboriladi (nomda faqat sana: backup_KUN_OY_YIL):
+#   backup_KUN_OY_YIL.xlsx    — mijoz uchun parolli Excel hisobot (REPORT_PASSWORD berilgan bo'lsa)
+#   backup_KUN_OY_YIL.tar.gpg — texnik zaxira, GPG bilan shifrlangan. Ichida:
+#       database.dump — pg_dump custom format (restore.sh bilan qayta tiklash uchun)
+#       data.sql      — shu dump'dan olingan o'qiladigan ma'lumotlar (viewer/backup-viewer.html uchun)
+#
+# Talab qilinadigan dastur(lar): pg_dump, pg_restore, gpg, tar, curl, sha256sum, split, flock, shred;
+# Excel hisobot uchun qo'shimcha: node va backend'ning `pnpm build` qilingan nusxasi.
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ---------------------------------------------------------------------------
 # 0. Sozlamalarni yuklash
@@ -21,50 +28,99 @@ if [[ ! -f "$ENV_FILE" ]]; then
   echo "XATO: sozlamalar fayli topilmadi: $ENV_FILE" >&2
   exit 1
 fi
+# Fayl bash sifatida bajariladi, shuning uchun uni boshqa foydalanuvchilar o'qiy/yoza olmasligi shart.
+ENV_MODE="$(stat -c '%a' "$ENV_FILE" 2>/dev/null || stat -f '%Lp' "$ENV_FILE")"
+if [[ "$ENV_MODE" != "600" && "$ENV_MODE" != "400" ]]; then
+  echo "XATO: $ENV_FILE ruxsati $ENV_MODE — 600 bo'lishi kerak (chmod 600)" >&2
+  exit 1
+fi
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 
 : "${DATABASE_URL:?DATABASE_URL backup.env da ko'rsatilmagan}"
-: "${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN backup.env da ko'rsatilmagan}"
-: "${TELEGRAM_CHAT_ID:?TELEGRAM_CHAT_ID backup.env da ko'rsatilmagan}"
 : "${GPG_RECIPIENT:?GPG_RECIPIENT (shifrlash uchun ochiq kalit identifikatori) ko'rsatilmagan}"
 
+DRY_RUN="${DRY_RUN:-0}"
+if [[ "$DRY_RUN" != "1" ]]; then
+  : "${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN backup.env da ko'rsatilmagan}"
+  : "${TELEGRAM_CHAT_ID:?TELEGRAM_CHAT_ID backup.env da ko'rsatilmagan}"
+fi
+
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/avtodiler}"
-RETENTION_COUNT="${RETENTION_COUNT:-5}"          # lokalda nechta oxirgi nusxa saqlansin
+RETENTION_COUNT="${RETENTION_COUNT:-5}"                   # lokalda nechta oxirgi nusxa saqlansin
 TELEGRAM_CHUNK_BYTES="${TELEGRAM_CHUNK_BYTES:-45000000}"  # ~45MB (Telegram limiti 50MB)
 LOCK_FILE="${LOCK_FILE:-/var/run/avtodiler-backup.lock}"
 LOG_FILE="${LOG_FILE:-/var/log/avtodiler-backup.log}"
+REPORT_SCRIPT="${REPORT_SCRIPT:-${SCRIPT_DIR}/export-report.mjs}"
+NODE_BIN="${NODE_BIN:-node}"   # cron'ning PATH'ida node bo'lmasa, to'liq yo'lni bering (masalan nvm bilan o'rnatilgan bo'lsa)
+# Mijoz hisoboti (Excel) shu chatga boradi; berilmasa texnik zaxira bilan bir chatga.
+TELEGRAM_CLIENT_CHAT_ID="${TELEGRAM_CLIENT_CHAT_ID:-${TELEGRAM_CHAT_ID:-}}"
 
-HOSTNAME_LABEL="${BACKUP_HOST_LABEL:-$(hostname)}"
+# GPG_RECIPIENT bir nechta bo'lishi mumkin (bo'sh joy bilan): masalan dasturchi va mijoz kaliti.
+# Har biri zaxirani o'z maxfiy kaliti bilan ocha oladi.
+GPG_RECIPIENT_ARGS=()
+for recipient in $GPG_RECIPIENT; do
+  GPG_RECIPIENT_ARGS+=(--recipient "$recipient")
+done
 
 # ---------------------------------------------------------------------------
 # 1. Yordamchi funksiyalar
 # ---------------------------------------------------------------------------
-NL=$'\n'   # Telegram xabarlarida haqiqiy yangi qator uchun (curl --data-urlencode
-           # "%0A" degan matnni o'z holicha % belgisini qayta kodlab yuborib,
-           # Telegram'da harf sifatida chiqarib qo'yadi — shuning uchun doim
-           # haqiqiy newline belgisi ishlatiladi, literal "%0A" emas).
+# Telegram xabarlarida haqiqiy yangi qator. curl --data-urlencode "%0A" matnining
+# '%' belgisini qayta kodlab yuboradi va Telegram uni harf sifatida ko'rsatadi,
+# shuning uchun doim haqiqiy newline belgisi ishlatiladi.
+NL=$'\n'
+WORK_DIR=""
+REPORT_FILE=""
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
+# Bot tokeni URL ichida bo'lgani uchun u curl'ga buyruq qatori orqali emas, stdin (-K -) orqali
+# beriladi — aks holda serverdagi boshqa foydalanuvchilar `ps` da tokenni ko'rishi mumkin.
+tg_api() {
+  local method="$1"; shift
+  curl -sS --fail --retry 3 --retry-delay 5 -K - "$@" >/dev/null \
+    <<<"url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}\""
+}
+
 tg_send_message() {
   local text="$1"
-  curl -sS --fail --retry 3 --retry-delay 5 \
-    "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+  if [[ "$DRY_RUN" == "1" ]]; then
+    printf '[DRY_RUN] sendMessage:\n%s\n' "$text"
+    return 0
+  fi
+  tg_api sendMessage \
     --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
     --data-urlencode "text=${text}" \
-    --data-urlencode "parse_mode=HTML" >/dev/null
+    --data-urlencode "parse_mode=HTML"
 }
 
 tg_send_document() {
-  local file_path="$1" caption="$2"
-  curl -sS --fail --retry 3 --retry-delay 5 \
-    "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
-    -F "chat_id=${TELEGRAM_CHAT_ID}" \
+  local file_path="$1" caption="$2" chat_id="${3:-${TELEGRAM_CHAT_ID:-}}"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    printf '[DRY_RUN] sendDocument: %s\n%s\n' "$(basename "$file_path")" "$caption"
+    return 0
+  fi
+  tg_api sendDocument \
+    -F "chat_id=${chat_id}" \
     -F "document=@${file_path}" \
     -F "caption=${caption}" \
-    -F "parse_mode=HTML" >/dev/null
+    -F "parse_mode=HTML"
 }
+
+# Vaqtinchalik ishchi papkadagi shifrlanmagan fayllarni ishonchli o'chiradi
+# (muvaffaqiyatda ham, xatoda ham chiqishda ishlaydi).
+cleanup() {
+  if [[ -n "$WORK_DIR" && -d "$WORK_DIR" ]]; then
+    find "$WORK_DIR" -type f -exec shred -u {} + 2>/dev/null || true
+    rm -rf "$WORK_DIR"
+  fi
+  # Mijoz hisoboti (parolli Excel) yuborilgach lokalda saqlanmaydi.
+  if [[ -n "$REPORT_FILE" && -f "$REPORT_FILE" ]]; then
+    shred -u "$REPORT_FILE" 2>/dev/null || rm -f "$REPORT_FILE"
+  fi
+}
+trap cleanup EXIT
 
 # Har qanday xatolikda (set -e tufayli to'xtaganda) Telegram guruhga ogohlantirish yuboriladi.
 on_error() {
@@ -74,9 +130,7 @@ on_error() {
     tail_log="$(tail -n 15 "$LOG_FILE" 2>/dev/null | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')"
   fi
   log "XATOLIK: skript $line_no-qatorda to'xtadi (exit=$exit_code)"
-  tg_send_message "⚠️ <b>AvtoDiler zaxira olishda xatolik yuz berdi!</b>${NL}Server: ${HOSTNAME_LABEL}${NL}Vaqt: $(date '+%d.%m.%Y %H:%M')${NL}${NL}So'nggi loglar:${NL}<pre>${tail_log}</pre>" || true
-  # Chala qolgan vaqtinchalik fayllarni tozalash (shifrlanmagan dump qolib ketmasin).
-  [[ -n "${PLAIN_DUMP:-}" && -f "${PLAIN_DUMP:-}" ]] && shred -u "$PLAIN_DUMP" 2>/dev/null || true
+  tg_send_message "⚠️ <b>AvtoDiler zaxira olishda xatolik yuz berdi!</b>${NL}Vaqt: $(date '+%d.%m.%Y %H:%M:%S')${NL}${NL}So'nggi loglar:${NL}<pre>${tail_log}</pre>" || true
   exit "$exit_code"
 }
 trap 'on_error $LINENO' ERR
@@ -93,67 +147,113 @@ fi
 START_TS=$(date +%s)
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
+WORK_DIR="$(mktemp -d "${BACKUP_DIR}/.work.XXXXXX")"
+chmod 700 "$WORK_DIR"
 
-TIMESTAMP="$(date '+%d_%m_%Y_%H%M')"   # kun_oy_yil_soatdaqiqa — talab qilingan tartib
-BASENAME="backup_${TIMESTAMP}"
-PLAIN_DUMP="${BACKUP_DIR}/${BASENAME}.dump"
-ENCRYPTED_FILE="${BACKUP_DIR}/${BASENAME}.dump.gpg"
+DISPLAY_DATE="$(date '+%d.%m.%Y %H:%M:%S')"   # xabarda: kun.oy.yil soat:daqiqa:sekund
+# Fayl nomida faqat sana. Shu kunda qayta ishga tushirilsa, eskisi ustiga yozilmasligi uchun _2, _3 qo'shiladi.
+DAY_STAMP="$(date '+%d_%m_%Y')"
+BASENAME="backup_${DAY_STAMP}"
+run_no=1
+while [[ -e "${BACKUP_DIR}/${BASENAME}.tar.gpg" ]]; do
+  run_no=$((run_no + 1))
+  BASENAME="backup_${DAY_STAMP}_${run_no}"
+done
+DUMP_FILE="${WORK_DIR}/database.dump"
+DATA_FILE="${WORK_DIR}/data.sql"
+PAYLOAD_FILE="${WORK_DIR}/payload.tar"
+ENCRYPTED_FILE="${BACKUP_DIR}/${BASENAME}.tar.gpg"
 
-log "=== Zaxira boshlandi: ${TIMESTAMP} ==="
+log "=== Zaxira boshlandi: ${BASENAME} ==="
 
 # ---------------------------------------------------------------------------
 # 3. Bazani dump qilish — pg_dump custom format (-Fc)
-#    * -Fc: siqilgan, binary, selektiv/parallel restore qilish mumkin bo'lgan
-#      professional standart format (oddiy .sql.gz'dan ko'ra tavsiya etiladi).
+#    * -Fc: siqilgan, selektiv/parallel restore qilish mumkin bo'lgan
+#      professional standart format.
 #    * pg_dump MVCC orqali bazaning bitta vaqtdagi izchil ("consistent
-#      snapshot") holatini o'qiydi — hech qanday qator qulflanmaydi,
-#      yozish/o'qish so'rovlariga (API request/response) ta'sir qilmaydi,
-#      va hech narsani o'chirmaydi yoki o'zgartirmaydi (faqat READ).
+#      snapshot") holatini o'qiydi — qatorlar qulflanmaydi, API so'rovlariga
+#      ta'sir qilmaydi va hech narsani o'chirmaydi yoki o'zgartirmaydi (faqat READ).
 # ---------------------------------------------------------------------------
 log "pg_dump ishga tushdi..."
-pg_dump "$DATABASE_URL" \
+# Baza paroli buyruq qatorida (`ps` da) ko'rinmasligi uchun URL'dan ajratilib PGPASSWORD ga o'tkaziladi.
+DB_CONN="$DATABASE_URL"
+if [[ "$DATABASE_URL" =~ ^(postgres(ql)?://[^:/@]+):([^@]*)@(.+)$ ]]; then
+  PGPASSWORD="$(printf '%b' "${BASH_REMATCH[3]//%/\\x}")"   # %40 -> @ kabi URL kodlashni ochadi
+  export PGPASSWORD
+  DB_CONN="${BASH_REMATCH[1]}@${BASH_REMATCH[4]}"
+fi
+pg_dump "$DB_CONN" \
   --format=custom \
   --compress=6 \
   --no-owner \
   --no-privileges \
-  --file="$PLAIN_DUMP"
-chmod 600 "$PLAIN_DUMP"
-log "pg_dump tugadi: $(du -h "$PLAIN_DUMP" | cut -f1)"
+  --file="$DUMP_FILE"
+log "pg_dump tugadi: $(du -h "$DUMP_FILE" | cut -f1)"
 
 # Dump butunligini tekshirish — buzilgan fayl Telegram'ga ketib qolmasin.
 log "Dump butunligi tekshirilmoqda (pg_restore --list)..."
-pg_restore --list "$PLAIN_DUMP" >/dev/null
+pg_restore --list "$DUMP_FILE" >/dev/null
 
-CHECKSUM="$(sha256sum "$PLAIN_DUMP" | cut -d' ' -f1)"
-log "SHA256 (shifrlanmagan): ${CHECKSUM}"
+# O'qiladigan nusxa — aynan shu dump'dan (alohida so'rov emas), shuning uchun
+# ikkalasi bir vaqtdagi bir xil holat. Viewer shu faylni o'qiydi.
+pg_restore --data-only --no-owner --no-privileges --file="$DATA_FILE" "$DUMP_FILE"
+
+tar --format=ustar -C "$WORK_DIR" -cf "$PAYLOAD_FILE" database.dump data.sql
+chmod 600 "$DUMP_FILE" "$DATA_FILE" "$PAYLOAD_FILE"
 
 # ---------------------------------------------------------------------------
 # 4. Shifrlash (GPG, asymmetric — faqat ochiq kalit bilan)
 #    Serverda faqat OCHIQ kalit turadi. Maxfiy kalit serverda SAQLANMAYDI —
-#    u faqat sizda (offline/parol menejerida) bo'ladi. Shu sababli server
-#    to'liq buzib kirilsa ham, tajovuzkor zaxiralarni DECHIFRLAY OLMAYDI.
+#    u faqat egasida bo'ladi. Shu sababli server to'liq buzib kirilsa ham,
+#    tajovuzkor zaxiralarni DECHIFRLAY OLMAYDI.
 # ---------------------------------------------------------------------------
-log "GPG bilan shifrlanmoqda (recipient: ${GPG_RECIPIENT})..."
+log "GPG bilan shifrlanmoqda..."
 gpg --batch --yes --trust-model always \
-  --recipient "$GPG_RECIPIENT" \
+  "${GPG_RECIPIENT_ARGS[@]}" \
   --output "$ENCRYPTED_FILE" \
-  --encrypt "$PLAIN_DUMP"
+  --encrypt "$PAYLOAD_FILE"
 chmod 600 "$ENCRYPTED_FILE"
 
-# Shifrlanmagan dump endi kerak emas — diskdan ishonchli o'chiriladi (shred).
-shred -u "$PLAIN_DUMP"
-unset PLAIN_DUMP
+# Shifrlanmagan fayllar endi kerak emas — ishonchli o'chiriladi.
+cleanup
+WORK_DIR=""
 
 ENC_CHECKSUM="$(sha256sum "$ENCRYPTED_FILE" | cut -d' ' -f1)"
 ENC_SIZE_BYTES=$(stat -c%s "$ENCRYPTED_FILE" 2>/dev/null || stat -f%z "$ENCRYPTED_FILE")
-ENC_SIZE_HUMAN="$(du -h "$ENCRYPTED_FILE" | cut -f1)"
-log "Shifrlash tugadi. Hajm: ${ENC_SIZE_HUMAN}, SHA256: ${ENC_CHECKSUM}"
+log "Shifrlash tugadi. Hajm: $(du -h "$ENCRYPTED_FILE" | cut -f1), SHA256: ${ENC_CHECKSUM}"
 
 # ---------------------------------------------------------------------------
-# 5. Telegram'ga yuborish (50MB limitidan oshsa — qismlarga bo'lib yuboriladi)
+# 5. Mijoz uchun parolli Excel hisobot (ixtiyoriy). Bu bosqich muvaffaqiyatsiz
+#    bo'lsa ham asosiy (texnik) zaxira baribir yuboriladi.
 # ---------------------------------------------------------------------------
-DURATION=$(( $(date +%s) - START_TS ))
-CAPTION="🗄 <b>AvtoDiler DB zaxira</b>${NL}📅 ${TIMESTAMP//_/.}${NL}💾 Hajm: ${ENC_SIZE_HUMAN}${NL}🖥 Server: ${HOSTNAME_LABEL}${NL}⏱ Davomiyligi: ${DURATION}s${NL}🔐 SHA256 (shifrlangan): <code>${ENC_CHECKSUM}</code>"
+if [[ -n "${REPORT_PASSWORD:-}" ]]; then
+  log "Excel hisobot tayyorlanmoqda..."
+  REPORT_FILE="${BACKUP_DIR}/${BASENAME}.xlsx"
+  if ! DATABASE_URL="$DATABASE_URL" REPORT_PASSWORD="$REPORT_PASSWORD" "$NODE_BIN" "$REPORT_SCRIPT" "$REPORT_FILE" "$DISPLAY_DATE"; then
+    log "OGOHLANTIRISH: Excel hisobot yaratilmadi (texnik zaxira baribir yuboriladi)"
+    tg_send_message "⚠️ Excel hisobot yaratilmadi, texnik zaxira esa tayyor. Dasturchiga xabar bering."
+    REPORT_FILE=""
+  fi
+else
+  log "REPORT_PASSWORD berilmagan — Excel hisobot o'tkazib yuborildi."
+fi
+
+# ---------------------------------------------------------------------------
+# 6. Telegram'ga yuborish (texnik fayl 50MB limitidan oshsa — qismlarga bo'lib yuboriladi)
+# ---------------------------------------------------------------------------
+CAPTION="🗄 <b>AvtoDiler — kunlik zaxira</b>${NL}📅 Sana: ${DISPLAY_DATE}${NL}🔒 Ma'lumotlar xavfsizlik bilan to'liq ta'minlangan"
+
+if [[ -n "$REPORT_FILE" ]]; then
+  REPORT_SIZE_BYTES=$(stat -c%s "$REPORT_FILE" 2>/dev/null || stat -f%z "$REPORT_FILE")
+  if (( REPORT_SIZE_BYTES > TELEGRAM_CHUNK_BYTES )); then
+    log "OGOHLANTIRISH: Excel hisobot Telegram limitidan katta, yuborilmadi"
+    tg_send_message "⚠️ Excel hisobot Telegram limitidan katta bo'lib ketdi, yuborilmadi. Dasturchiga xabar bering."
+  else
+    tg_send_document "$REPORT_FILE" "${CAPTION}${NL}🔑 Faylni ochishda parol so'raladi" "$TELEGRAM_CLIENT_CHAT_ID"
+  fi
+  # Mijozga ikkita bir xil xabar ketmasligi uchun texnik nusxa qisqa izoh bilan yuboriladi.
+  CAPTION="🔧 <b>Texnik nusxa</b> (tiklash uchun, shifrlangan)${NL}📅 Sana: ${DISPLAY_DATE}"
+fi
 
 if (( ENC_SIZE_BYTES > TELEGRAM_CHUNK_BYTES )); then
   log "Fayl ${TELEGRAM_CHUNK_BYTES} baytdan katta — qismlarga bo'linmoqda..."
@@ -162,7 +262,7 @@ if (( ENC_SIZE_BYTES > TELEGRAM_CHUNK_BYTES )); then
   PART_COUNT=${#PART_FILES[@]}
   log "${PART_COUNT} qismga bo'lindi."
 
-  tg_send_message "📦 Zaxira ${PART_COUNT} qismga bo'lindi (asl hajm ${ENC_SIZE_HUMAN}). Qismlar birin-ketin yuboriladi. Qayta yig'ish uchun: barcha qismlarni tartib bilan <code>cat</code> qiling, so'ng GPG bilan dechifrlang."
+  tg_send_message "📦 Zaxira ${PART_COUNT} qismga bo'lindi. Qismlar birin-ketin yuboriladi; qayta yig'ish uchun ularni tartib bilan <code>cat</code> qilib birlashtiring."
 
   i=1
   for part in "${PART_FILES[@]}"; do
@@ -177,14 +277,15 @@ fi
 log "Telegram'ga muvaffaqiyatli yuborildi."
 
 # ---------------------------------------------------------------------------
-# 6. Lokal tozalash — faqat oxirgi N nusxa saqlanadi (ishlab chiqarish ma'lumotlariga
-#    HECH QACHON tegilmaydi, faqat o'zi yaratgan zaxira fayllari o'chiriladi).
+# 7. Lokal tozalash — faqat oxirgi N nusxa saqlanadi (faqat shu skript yaratgan
+#    zaxira fayllari o'chiriladi, ishlab chiqarish ma'lumotlariga tegilmaydi).
 # ---------------------------------------------------------------------------
 log "Eski zaxira fayllari tozalanmoqda (oxirgi ${RETENTION_COUNT} tasi saqlanadi)..."
 # shellcheck disable=SC2012
-ls -1t "${BACKUP_DIR}"/backup_*.dump.gpg 2>/dev/null | tail -n +$((RETENTION_COUNT + 1)) | while read -r old_file; do
+ls -1t "${BACKUP_DIR}"/backup_*.gpg 2>/dev/null | tail -n +$((RETENTION_COUNT + 1)) | while read -r old_file; do
   log "O'chirilmoqda: $old_file"
   shred -u "$old_file"
 done
 
+DURATION=$(( $(date +%s) - START_TS ))
 log "=== Zaxira yakunlandi: ${BASENAME} (${DURATION}s) ==="
