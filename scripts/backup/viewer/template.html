@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--CSP-->
+<title>AvtoDiler — Zaxira ko'ruvchi</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f3ef;
+  --surface: #fcfcfb;
+  --surface-2: #efeee9;
+  --line: #e0dfd8;
+  --text: #0b0b0b;
+  --text-2: #52514e;
+  --text-3: #75746e;
+  --accent: #2a78d6;
+  --accent-ink: #ffffff;
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --good: #0ca30c;
+  --warn: #fab219;
+  --serious: #ec835a;
+  --crit: #d03b3b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 4px 16px rgba(0, 0, 0, .04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121211;
+    --surface: #1a1a19;
+    --surface-2: #242423;
+    --line: #333331;
+    --text: #f0efec;
+    --text-2: #c3c2b7;
+    --text-3: #9b9a92;
+    --accent: #3987e5;
+    --s1: #3987e5;
+    --s2: #d95926;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+button, input, select { font: inherit; color: inherit; }
+.shell { max-width: 1240px; margin: 0 auto; padding: 0 16px 48px; }
+.topbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 18px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 18px; letter-spacing: -.01em; }
+.brand .logo { width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 16px; }
+.topbar .meta { color: var(--text-2); font-size: 14px; }
+.topbar .spacer { flex: 1; }
+.btn {
+  appearance: none; border: 1px solid var(--line); background: var(--surface); border-radius: 10px;
+  padding: 8px 14px; cursor: pointer; min-height: 40px; display: inline-flex; align-items: center; gap: 8px;
+}
+.btn:hover { background: var(--surface-2); }
+.btn:focus-visible, .tab:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn[disabled] { opacity: .55; cursor: default; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 18px; }
+.muted { color: var(--text-2); }
+.small { font-size: 13px; }
+
+/* Ochish ekrani */
+.unlock { max-width: 520px; margin: 24px auto 0; }
+.unlock h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.01em; }
+.unlock p { margin: 0 0 18px; color: var(--text-2); }
+.field { display: grid; gap: 6px; margin-bottom: 14px; }
+.field label { font-weight: 600; font-size: 14px; }
+.field input[type=password], .field input[type=file] {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+}
+.field .hint { font-size: 13px; color: var(--text-3); }
+.error { background: color-mix(in srgb, var(--crit) 12%, transparent); border: 1px solid color-mix(in srgb, var(--crit) 45%, transparent); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+.error details { margin-top: 4px; color: var(--text-2); font-size: 13px; }
+.assure { list-style: none; margin: 18px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); display: grid; gap: 8px; color: var(--text-2); font-size: 14px; }
+.assure li::before { content: "🔒"; margin-right: 8px; }
+
+/* Tablar */
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 16px; border-bottom: 1px solid var(--line); }
+.tab { appearance: none; background: none; border: 0; padding: 10px 14px; cursor: pointer; color: var(--text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 550; }
+.tab[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
+.tab .count { color: var(--text-3); font-weight: 400; margin-left: 6px; }
+
+/* KPI */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi { padding: 16px 18px; }
+.kpi .label { color: var(--text-2); font-size: 13px; }
+.kpi .value { font-size: 26px; font-weight: 650; letter-spacing: -.02em; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.kpi .value.crit { color: var(--crit); }
+.kpi .sub { color: var(--text-3); font-size: 13px; }
+
+/* Grafik */
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.chart-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.chart-head h3 { margin: 0; font-size: 15px; }
+.chart-head .sub { color: var(--text-3); font-size: 13px; }
+.chart-head .grow { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.seg button { appearance: none; border: 0; background: none; padding: 4px 10px; cursor: pointer; font-size: 13px; color: var(--text-2); }
+.seg button[aria-pressed=true] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--text-3); font-size: 11px; }
+.chart .bar { fill: var(--s1); }
+.chart .bar.s2 { fill: var(--s2); }
+.chart .hit:hover + .bar, .chart .hit.on + .bar { filter: brightness(1.12); }
+.chart .val { fill: var(--text-2); font-size: 11px; font-weight: 600; }
+.tip { position: fixed; z-index: 20; pointer-events: none; background: var(--text); color: var(--bg); border-radius: 8px; padding: 6px 10px; font-size: 13px; opacity: 0; transition: opacity .08s; white-space: nowrap; }
+.tip.show { opacity: 1; }
+
+/* Jadval */
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.toolbar input[type=search], .toolbar select { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-height: 40px; }
+.toolbar input[type=search] { min-width: 220px; flex: 1; max-width: 360px; }
+.toolbar .spacer { flex: 1; }
+.summary { color: var(--text-2); font-size: 14px; margin-bottom: 10px; }
+.summary b { color: var(--text); font-variant-numeric: tabular-nums; }
+.tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: 12px; max-height: 68vh; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 10px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+th { position: sticky; top: 0; background: var(--surface-2); font-size: 13px; color: var(--text-2); font-weight: 600; cursor: default; z-index: 1; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--text); }
+th .arrow { margin-left: 4px; color: var(--accent); }
+td.num, th.num { text-align: right; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr.click { cursor: pointer; }
+tbody tr.click:hover td { background: var(--surface-2); }
+td .sub { display: block; color: var(--text-3); font-size: 12px; }
+.empty { padding: 28px; text-align: center; color: var(--text-3); }
+.pager { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin-top: 12px; color: var(--text-2); font-size: 14px; }
+
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: color-mix(in srgb, var(--c, var(--text-3)) 15%, transparent); }
+.badge i { font-style: normal; color: var(--c, var(--text-3)); font-size: 11px; }
+.badge.good { --c: var(--good); } .badge.crit { --c: var(--crit); } .badge.warn { --c: var(--warn); } .badge.serious { --c: var(--serious); } .badge.info { --c: var(--accent); }
+.neg { color: var(--crit); }
+
+/* Dialog */
+dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--text); padding: 0; width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 32px); box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
+dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.dlg-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); }
+.dlg-head h2 { margin: 0; font-size: 18px; flex: 1; }
+.dlg-body { padding: 16px 20px 20px; display: grid; gap: 18px; overflow: auto; max-height: calc(100vh - 110px); }
+.dlg-body h4 { margin: 0 0 8px; font-size: 13px; color: var(--text-2); text-transform: uppercase; letter-spacing: .05em; }
+dl.kv { display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 6px 14px; margin: 0; }
+dl.kv dt { color: var(--text-2); }
+dl.kv dd { margin: 0; }
+.foot { margin-top: 28px; color: var(--text-3); font-size: 13px; text-align: center; }
+@media (max-width: 560px) {
+  .kpi .value { font-size: 22px; }
+  dl.kv { grid-template-columns: 1fr; gap: 0; }
+  dl.kv dt { margin-top: 8px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar" id="topbar"></header>
+  <main id="app"></main>
+  <p class="foot">Ma'lumotlar faqat shu qurilmada, brauzer xotirasida ochiladi va hech qayerga yuborilmaydi.</p>
+</div>
+<div class="tip" id="tip" role="presentation"></div>
+<dialog id="dlg"></dialog>
+
+<script id="lib">/*__OPENPGP__*/</script>
+<script id="app-js">
+(() => {
+'use strict';
+
+/* ===================== Yordamchilar ===================== */
+const MONTHS = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyn', 'Iyl', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'];
+const LABELS = {
+  carStatus: { STOCK: 'Omborda', SOLD: 'Sotilgan' },
+  saleType: { CASH: 'Naqd', PLAN: 'Muddatli' },
+  saleStatus: { ACTIVE: 'Faol', CLOSED: 'Yopilgan', CANCELLED: 'Bekor qilingan' },
+  kind: { DOWN: "Boshlang'ich", INSTALLMENT: 'Oylik', CASH: 'Naqd' },
+  method: { CASH: 'Naqd', CARD: 'Karta', TRANSFER: "O'tkazma" },
+};
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, ...kids) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  for (const kid of kids.flat(Infinity)) if (kid != null) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+const num = (v) => (v == null || v === '' ? 0 : Number(v));
+const sum = (arr, f = (x) => x) => arr.reduce((a, x) => a + f(x), 0);
+const group = (rows, key) => {
+  const m = new Map();
+  for (const r of rows) { if (!m.has(r[key])) m.set(r[key], []); m.get(r[key]).push(r); }
+  return m;
+};
+const fmtNum = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const money = (n, cur) => `${fmtNum(n)} ${cur || ''}`.trim();
+const moneyMap = (map) => {
+  const parts = Object.entries(map).filter(([, v]) => v).map(([c, v]) => money(v, c));
+  return parts.length ? parts.join(' · ') : '0';
+};
+const addTo = (map, cur, n) => { map[cur] = (map[cur] || 0) + n; };
+const dateStr = (v) => (v ? String(v).slice(0, 10) : '');
+const fmtDate = (v) => { const d = dateStr(v); return d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : '—'; };
+
+const state = { model: null, tab: 'overview', reveal: false, chartCur: null, backupDate: '', fileName: '' };
+const pii = (v) => (!v ? '—' : state.reveal ? v : `•••• ${String(v).slice(-3)}`);
+
+function badge(text, tone, glyph) {
+  return h('span', { class: `badge ${tone || ''}` }, h('i', { 'aria-hidden': 'true', text: glyph || '●' }), text);
+}
+const SALE_BADGE = {
+  ACTIVE: ['info', '●'],
+  CLOSED: ['good', '✓'],
+  CANCELLED: ['crit', '✕'],
+};
+
+/* ===================== Shifrni ochish va o'qish ===================== */
+async function decryptBackup(backupFile, keyFile, passphrase) {
+  const [encBuf, armoredKey] = await Promise.all([backupFile.arrayBuffer(), keyFile.text()]);
+  const privateKey = await openpgp.decryptKey({
+    privateKey: await openpgp.readPrivateKey({ armoredKey }),
+    passphrase,
+  });
+  const bytes = new Uint8Array(encBuf);
+  const looksArmored = new TextDecoder().decode(bytes.subarray(0, 27)).startsWith('-----BEGIN PGP');
+  const message = looksArmored
+    ? await openpgp.readMessage({ armoredMessage: new TextDecoder().decode(bytes) })
+    : await openpgp.readMessage({ binaryMessage: bytes });
+  const { data } = await openpgp.decrypt({ message, decryptionKeys: privateKey, format: 'binary' });
+  return data;
+}
+
+function untar(buf) {
+  const files = {};
+  const td = new TextDecoder();
+  const clean = (b) => td.decode(b).replace(/\0[\s\S]*$/, '');
+  let off = 0;
+  while (off + 512 <= buf.length) {
+    const hdr = buf.subarray(off, off + 512);
+    if (hdr.every((b) => b === 0)) break;
+    const name = clean(hdr.subarray(0, 100));
+    const size = parseInt(clean(hdr.subarray(124, 136)).trim() || '0', 8);
+    const type = String.fromCharCode(hdr[156]);
+    off += 512;
+    if (type === '0' || type === '\0') files[name] = buf.subarray(off, off + size);
+    off += Math.ceil(size / 512) * 512;
+  }
+  return files;
+}
+
+const COPY_ESC = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
+function unescapeCopy(v) {
+  if (v === '\\N') return null;
+  if (!v.includes('\\')) return v;
+  return v.replace(/\\(?:([0-7]{1,3})|x([0-9a-fA-F]{1,2})|([\s\S]))/g, (m, o, x, c) =>
+    o ? String.fromCharCode(parseInt(o, 8)) : x ? String.fromCharCode(parseInt(x, 16)) : (COPY_ESC[c] ?? c));
+}
+function parseCopyTables(sql) {
+  const tables = {};
+  let cols = null;
+  let rows = null;
+  for (const line of sql.split('\n')) {
+    if (cols) {
+      if (line === '\\.') { cols = null; continue; }
+      const cells = line.split('\t').map(unescapeCopy);
+      const row = {};
+      cols.forEach((c, i) => { row[c] = cells[i]; });
+      rows.push(row);
+      continue;
+    }
+    const m = /^COPY public\.(\w+) \(([^)]*)\) FROM stdin;$/.exec(line);
+    if (m) {
+      cols = m[2].split(',').map((s) => s.trim().replace(/"/g, ''));
+      rows = [];
+      tables[m[1]] = rows;
+    }
+  }
+  return tables;
+}
+
+/* ===================== Hisob-kitob modeli ===================== */
+// Ilovaning (backend) SaleSummaryService.calculateSaleSummary qoidalari bilan bir xil:
+// jadval sanalari, "muddati o'tgan" = muddat bugundan (Toshkent) oldin, boshlang'ich to'lov kamomadi
+// va faqat "oylik" turidagi to'lovlar jadvalni ketma-ket yopishi.
+const tashkentToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date());
+function addMonthsClamped(iso, n) {
+  const y = Number(iso.slice(0, 4)); const mo = Number(iso.slice(5, 7)) - 1; const d = Number(iso.slice(8, 10));
+  const idx = mo + n; const ty = y + Math.floor(idx / 12); const tm = ((idx % 12) + 12) % 12;
+  const day = Math.min(d, new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate());
+  return `${ty}-${String(tm + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+function calcSale(s, payments, custom, today) {
+  const isPlan = s.type === 'PLAN';
+  const price = num(s.price); const down = num(s.down_payment);
+  const actualDown = s.actual_down_payment == null || s.actual_down_payment === '' ? null : num(s.actual_down_payment);
+  const saleDate = dateStr(s.sale_date);
+  let months = num(s.months); let financed = 0; let monthly = 0; let last = 0; let total = price;
+  if (isPlan) {
+    if (custom.length) {
+      months = custom.length; financed = sum(custom, (x) => num(x.amount));
+      monthly = num(custom[0].amount); last = num(custom[custom.length - 1].amount);
+    } else if (months > 0) {
+      financed = Math.max(0, price - down); monthly = Math.floor(financed / months); last = financed - monthly * (months - 1);
+    }
+    total = down + financed;
+  }
+  const byKind = (k) => sum(payments.filter((p) => p.kind === k), (p) => p.amt);
+  const downPaid = byKind('DOWN'); const installmentPaid = byKind('INSTALLMENT');
+  const paid = downPaid + installmentPaid + byKind('CASH');
+  const remaining = Math.max(0, total - paid);
+
+  const shortfall = isPlan && actualDown !== null ? Math.max(0, down - actualDown) : 0;
+  const extraDownPaid = actualDown !== null ? Math.max(0, downPaid - actualDown) : 0;
+  const leftShortfall = Math.max(0, shortfall - extraDownPaid);
+  const fromInstallment = Math.min(installmentPaid, leftShortfall);
+  let credit = installmentPaid - fromInstallment;
+  let overdue = leftShortfall - fromInstallment > 0 && today > saleDate ? leftShortfall - fromInstallment : 0;
+
+  const schedule = [];
+  if (isPlan) {
+    const firstDue = s.first_due_date ? dateStr(s.first_due_date) : addMonthsClamped(saleDate, 1);
+    for (let n = 1; n <= months; n++) {
+      const amount = custom.length ? num(custom[n - 1].amount) : n === months ? last : monthly;
+      const due = custom.length ? dateStr(custom[n - 1].due_date) : addMonthsClamped(firstDue, n - 1);
+      const covered = Math.min(amount, credit); credit -= covered;
+      const left = Math.max(0, amount - covered);
+      const state = covered >= amount ? 'paid' : due < today ? 'overdue' : covered > 0 ? 'partial' : 'upcoming';
+      if (state === 'overdue') overdue += left;
+      schedule.push({ number: n, due, amount, covered, left, state });
+    }
+  }
+  return { months, total, paid, remaining, overdue, schedule };
+}
+
+function buildModel(t) {
+  const today = tashkentToday();
+  const dealer = (t.dealerships || [])[0] || null;
+  const carsRaw = (t.cars || []).filter((c) => c.deleted_at == null);
+  const carById = new Map((t.cars || []).map((c) => [c.id, c]));
+  const payBySale = group(t.payments || [], 'sale_id');
+  const schBySale = group(t.sale_schedules || [], 'sale_id');
+
+  const sales = (t.sales || []).map((s) => {
+    const payments = (payBySale.get(s.id) || []).map((p) => ({ ...p, amt: num(p.contract_amount ?? p.amount), voided: p.is_voided === 't' }));
+    const custom = (schBySale.get(s.id) || []).slice().sort((a, b) => num(a.number) - num(b.number));
+    const calc = calcSale(s, payments.filter((p) => !p.voided), custom, today);
+    return {
+      id: s.id, raw: s, car: carById.get(s.car_id) || null, buyer: s.buyer_name, phone: s.buyer_phone,
+      type: s.type, status: s.status, date: dateStr(s.sale_date), price: num(s.price), down: num(s.down_payment),
+      months: calc.months, cur: s.currency || 'USD', ...calc, overdue: s.status === 'ACTIVE' ? calc.overdue : 0,
+      payments: payments.sort((a, b) => (dateStr(b.date) > dateStr(a.date) ? 1 : -1)),
+    };
+  }).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const saleById = new Map(sales.map((s) => [s.id, s]));
+
+  const payments = (t.payments || []).map((p) => {
+    const sale = saleById.get(p.sale_id) || null;
+    return {
+      raw: p, date: dateStr(p.date), receipt: p.receipt_number, kind: p.kind, method: p.method,
+      voided: p.is_voided === 't', amt: num(p.contract_amount ?? p.amount), cur: sale ? sale.cur : p.currency, sale,
+      origAmount: num(p.amount), origCur: p.currency, voidReason: p.void_reason,
+    };
+  }).sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  const cars = carsRaw.map((c) => ({
+    raw: c, price: num(c.price), year: num(c.year),
+    sale: sales.find((s) => s.car && s.car.id === c.id && s.status !== 'CANCELLED') || null,
+  })).sort((a, b) => (a.raw.created_at < b.raw.created_at ? 1 : -1));
+
+  const byClient = new Map();
+  for (const s of sales) {
+    if (s.status === 'CANCELLED') continue;
+    const key = `${s.buyer}|${s.phone}`;
+    if (!byClient.has(key)) byClient.set(key, { name: s.buyer, phone: s.phone, passport: s.raw.passport_number, pinfl: s.raw.passport_pinfl, sales: [], total: {}, paid: {}, remaining: {}, overdue: {} });
+    const c = byClient.get(key);
+    c.sales.push(s);
+    addTo(c.total, s.cur, s.total); addTo(c.paid, s.cur, s.paid);
+    if (s.status === 'ACTIVE') { addTo(c.remaining, s.cur, s.remaining); addTo(c.overdue, s.cur, s.overdue); }
+  }
+  const clients = [...byClient.values()];
+
+  return { today, dealer, cars, sales, payments, clients, saleById };
+}
+
+/* ===================== Jadval (barcha tablar uchun bitta komponent) ===================== */
+const PAGE_SIZE = 50;
+function csvCell(v) {
+  let s = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+function downloadCsv(name, header, lines) {
+  const blob = new Blob(['﻿' + [header, ...lines].map((r) => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function dataTable(cfg) {
+  const st = { q: '', sort: cfg.defaultSort || null, page: 0, filters: {} };
+  const wrap = h('div', { class: 'tablewrap' });
+  const summaryEl = h('div', { class: 'summary' });
+  const pager = h('div', { class: 'pager' });
+  const search = h('input', { type: 'search', placeholder: cfg.searchPlaceholder || 'Qidirish…', 'aria-label': 'Qidirish', oninput: (e) => { st.q = e.target.value.trim().toLowerCase(); st.page = 0; renderBody(); } });
+  const filterEls = (cfg.filters || []).map((f) => h('select', { 'aria-label': f.label, onchange: (e) => { st.filters[f.key] = e.target.value; st.page = 0; renderBody(); } },
+    h('option', { value: '' }, f.label), f.options.map((o) => h('option', { value: o.value }, o.label))));
+  const exportBtn = h('button', { class: 'btn', type: 'button', title: 'Diqqat: CSV fayl shifrlanmagan bo\'ladi', onclick: () => {
+    const rows = filtered();
+    downloadCsv(`${cfg.id}.csv`, cfg.columns.map((c) => c.label), rows.map((r) => cfg.columns.map((c) => (c.csv ? c.csv(r) : c.value(r)))));
+  } }, '⬇ CSV');
+  const root = h('section', { class: 'card' },
+    h('div', { class: 'toolbar' }, search, filterEls, h('span', { class: 'spacer' }), exportBtn), summaryEl, wrap, pager);
+
+  function filtered() {
+    let rows = cfg.rows;
+    if (st.q) rows = rows.filter((r) => cfg.searchText(r).toLowerCase().includes(st.q));
+    for (const f of cfg.filters || []) { const v = st.filters[f.key]; if (v) rows = rows.filter((r) => f.test(r, v)); }
+    if (st.sort) {
+      const col = cfg.columns.find((c) => c.key === st.sort.key);
+      const dir = st.sort.dir === 'asc' ? 1 : -1;
+      rows = rows.slice().sort((a, b) => {
+        const x = col.value(a); const y = col.value(b);
+        if (x == null || x === '') return 1;
+        if (y == null || y === '') return -1;
+        return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * dir;
+      });
+    }
+    return rows;
+  }
+
+  function renderBody() {
+    const rows = filtered();
+    const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    st.page = Math.min(st.page, pages - 1);
+    const slice = rows.slice(st.page * PAGE_SIZE, (st.page + 1) * PAGE_SIZE);
+    summaryEl.replaceChildren(...(cfg.summary ? cfg.summary(rows) : [`${fmtNum(rows.length)} ta yozuv`]));
+    const head = h('tr', {}, cfg.columns.map((c) => {
+      const active = st.sort && st.sort.key === c.key;
+      return h('th', {
+        class: `${c.num ? 'num' : ''} ${c.sortable === false ? '' : 'sortable'}`,
+        'aria-sort': active ? (st.sort.dir === 'asc' ? 'ascending' : 'descending') : null,
+        onclick: c.sortable === false ? null : () => { st.sort = { key: c.key, dir: active && st.sort.dir === 'desc' ? 'asc' : 'desc' }; renderBody(); },
+      }, c.label, active ? h('span', { class: 'arrow', 'aria-hidden': 'true' }, st.sort.dir === 'asc' ? '↑' : '↓') : null);
+    }));
+    const body = slice.length
+      ? slice.map((r) => h('tr', { class: cfg.onRow ? 'click' : '', onclick: cfg.onRow ? () => cfg.onRow(r) : null },
+        cfg.columns.map((c) => h('td', { class: c.num ? 'num' : '' }, c.render ? c.render(r) : c.value(r)))))
+      : [h('tr', {}, h('td', { colspan: cfg.columns.length, class: 'empty' }, 'Hech narsa topilmadi'))];
+    wrap.replaceChildren(h('table', {}, h('thead', {}, head), h('tbody', {}, body)));
+    pager.replaceChildren(
+      h('span', {}, `${fmtNum(rows.length ? st.page * PAGE_SIZE + 1 : 0)}–${fmtNum(st.page * PAGE_SIZE + slice.length)} / ${fmtNum(rows.length)}`),
+      h('button', { class: 'btn', type: 'button', disabled: st.page === 0, onclick: () => { st.page--; renderBody(); } }, '‹ Oldingi'),
+      h('button', { class: 'btn', type: 'button', disabled: st.page >= pages - 1, onclick: () => { st.page++; renderBody(); } }, 'Keyingi ›'));
+  }
+  renderBody();
+  return root;
+}
+
+/* ===================== Grafik (SVG, bitta seriya) ===================== */
+const tip = document.getElementById('tip');
+function showTip(e, text) {
+  tip.textContent = text;
+  tip.classList.add('show');
+  const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+  tip.style.left = `${Math.max(8, x)}px`;
+  tip.style.top = `${e.clientY + 14}px`;
+}
+const hideTip = () => tip.classList.remove('show');
+const niceMax = (v) => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; };
+const compact = (n) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n));
+
+function barChartSvg(items, cls, fmt, integer) {
+  const W = 640; const H = 230; const m = { l: 46, r: 8, t: 16, b: 26 };
+  const iw = W - m.l - m.r; const ih = H - m.t - m.b;
+  const peak = Math.max(...items.map((i) => i.value), 0);
+  // Donalar (masalan sotuvlar soni) uchun o'q faqat butun sonlarni ko'rsatadi.
+  const max = integer ? Math.max(4, Math.ceil(peak / 4) * 4) : niceMax(peak);
+  const y = (v) => m.t + ih - (v / max) * ih;
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Ustunli grafik' });
+  for (let i = 0; i <= 4; i++) {
+    const v = (max / 4) * i;
+    svg.append(sv('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: y(v), y2: y(v) }), sv('text', { class: 'axis', x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end' }, compact(v)));
+  }
+  const band = iw / items.length; const bw = Math.min(34, band * 0.55);
+  const top = items.reduce((a, i) => (i.value > a.value ? i : a), items[0]);
+  items.forEach((it, i) => {
+    const x = m.l + band * i + (band - bw) / 2; const yy = y(it.value); const bh = m.t + ih - yy; const r = Math.min(4, bw / 2, bh);
+    const hit = sv('rect', { class: 'hit', x: m.l + band * i, y: m.t, width: band, height: ih, fill: 'transparent' });
+    hit.addEventListener('mousemove', (e) => showTip(e, `${it.full}: ${fmt(it.value)}`));
+    hit.addEventListener('mouseleave', hideTip);
+    svg.append(hit);
+    if (it.value > 0) svg.append(sv('path', { class: `bar ${cls}`, d: `M${x},${m.t + ih} L${x},${yy + r} Q${x},${yy} ${x + r},${yy} L${x + bw - r},${yy} Q${x + bw},${yy} ${x + bw},${yy + r} L${x + bw},${m.t + ih} Z` }));
+    if (it === top && it.value > 0) svg.append(sv('text', { class: 'val', x: x + bw / 2, y: yy - 5, 'text-anchor': 'middle' }, fmt(it.value)));
+    svg.append(sv('text', { class: 'axis', x: x + bw / 2, y: H - 8, 'text-anchor': 'middle' }, it.label));
+  });
+  return svg;
+}
+
+function chartCard({ title, sub, items, cls, fmt, integer }) {
+  const body = h('div', { class: 'chart' });
+  let mode = 'chart';
+  const toggle = h('div', { class: 'seg', role: 'group', 'aria-label': 'Ko\'rinish' });
+  const draw = () => {
+    toggle.replaceChildren(
+      h('button', { type: 'button', 'aria-pressed': String(mode === 'chart'), onclick: () => { mode = 'chart'; draw(); } }, 'Grafik'),
+      h('button', { type: 'button', 'aria-pressed': String(mode === 'table'), onclick: () => { mode = 'table'; draw(); } }, 'Jadval'));
+    if (!items.length) { body.replaceChildren(h('div', { class: 'empty' }, "Ma'lumot yo'q")); return; }
+    body.replaceChildren(mode === 'chart' ? barChartSvg(items, cls, fmt, integer)
+      : h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Oy'), h('th', { class: 'num' }, title))),
+        h('tbody', {}, items.map((i) => h('tr', {}, h('td', {}, i.full), h('td', { class: 'num' }, fmt(i.value)))))));
+  };
+  draw();
+  return h('div', { class: 'card' }, h('div', { class: 'chart-head' }, h('div', { class: 'grow' }, h('h3', {}, title), h('div', { class: 'sub' }, sub)), toggle), body);
+}
+
+/* ===================== Dialoglar ===================== */
+const dlg = document.getElementById('dlg');
+dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+function openDialog(title, sections) {
+  dlg.replaceChildren(
+    h('div', { class: 'dlg-head' }, h('h2', {}, title), h('button', { class: 'btn', type: 'button', onclick: () => dlg.close(), 'aria-label': 'Yopish' }, '✕')),
+    h('div', { class: 'dlg-body' }, sections));
+  dlg.showModal();
+}
+const kv = (pairs) => h('dl', { class: 'kv' }, pairs.filter(Boolean).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v == null || v === '' ? '—' : v)]));
+const section = (title, content) => h('div', {}, h('h4', {}, title), content);
+const STATE_BADGE = { paid: ["To'langan", 'good', '✓'], overdue: ["Muddati o'tgan", 'serious', '!'], partial: ['Qisman', 'warn', '◐'], upcoming: ['Kutilmoqda', '', '○'] };
+
+function openSale(s) {
+  const raw = s.raw;
+  const [tone, glyph] = SALE_BADGE[s.status] || ['', '●'];
+  openDialog(`${s.buyer} — ${s.car ? s.car.model : 'mashina'}`, [
+    section('Sotuv', kv([
+      ['Holati', badge(LABELS.saleStatus[s.status] || s.status, tone, glyph)],
+      ['Turi', LABELS.saleType[s.type]], ['Sana', fmtDate(s.date)],
+      ['Mashina', s.car ? `${s.car.model}, ${s.car.year} · ${s.car.plate}` : '—'],
+      ['Narxi', money(s.price, s.cur)], s.type === 'PLAN' ? ["Boshlang'ich to'lov", money(s.down, s.cur)] : null,
+      s.type === 'PLAN' ? ['Muddat', `${s.months} oy`] : null,
+      ['Jami to\'lanishi kerak', money(s.total, s.cur)], ["To'langan", money(s.paid, s.cur)],
+      ['Qoldiq', money(s.remaining, s.cur)], s.overdue ? ["Muddati o'tgan", h('span', { class: 'neg' }, money(s.overdue, s.cur))] : null,
+      raw.note ? ['Izoh', raw.note] : null,
+    ])),
+    section('Xaridor', kv([['Ism', s.buyer], ['Telefon', s.phone], ['Pasport', pii(raw.passport_number)], ['JSHSHIR', pii(raw.passport_pinfl)]])),
+    raw.prev_owner_name ? section('Oldingi egasi (sotuv paytida)', kv([['Ism', raw.prev_owner_name], ['Telefon', raw.prev_owner_phone], ['Pasport', pii(raw.prev_owner_passport)], ['JSHSHIR', pii(raw.prev_owner_pinfl)]])) : null,
+    s.schedule.length ? section("To'lov jadvali", h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '№'), h('th', {}, 'Muddati'), h('th', { class: 'num' }, 'Summa'), h('th', {}, 'Holati'))),
+      h('tbody', {}, s.schedule.map((r) => { const [t, tn, g] = STATE_BADGE[r.state]; return h('tr', {}, h('td', {}, r.number), h('td', {}, fmtDate(r.due)), h('td', { class: 'num' }, money(r.amount, s.cur)), h('td', {}, badge(t, tn, g))); }))))) : null,
+    section("To'lovlar tarixi", s.payments.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Sana'), h('th', {}, 'Chek'), h('th', {}, 'Turi'), h('th', {}, 'Usul'), h('th', { class: 'num' }, 'Summa'))),
+      h('tbody', {}, s.payments.map((p) => h('tr', {}, h('td', {}, fmtDate(p.date)), h('td', {}, p.receipt_number), h('td', {}, LABELS.kind[p.kind] || p.kind), h('td', {}, LABELS.method[p.method] || p.method),
+        h('td', { class: 'num' }, p.voided ? badge('Bekor qilingan', 'crit', '✕') : money(p.amt, s.cur))))))) : h('div', { class: 'muted' }, "To'lovlar yo'q")),
+  ]);
+}
+
+function openCar(c) {
+  const r = c.raw;
+  openDialog(`${r.model}, ${r.year}`, [
+    section('Mashina', kv([['Davlat raqami', r.plate], ['Holati', badge(LABELS.carStatus[r.status], r.status === 'SOLD' ? 'good' : 'info', r.status === 'SOLD' ? '✓' : '●')], ['Narxi', money(c.price, c.sale ? c.sale.cur : 'USD')], ["Qo'shilgan", fmtDate(r.created_at)]])),
+    section('Sotuvchi (kimdan olingan)', kv([['Ism', r.seller_name], ['Telefon', r.seller_phone], ['Pasport', pii(r.seller_passport)], ['JSHSHIR', pii(r.seller_pinfl)]])),
+    c.sale ? section('Sotuv', h('button', { class: 'btn', type: 'button', onclick: () => openSale(c.sale) }, `${c.sale.buyer} — sotuvni ochish`)) : null,
+  ]);
+}
+
+/* ===================== Tablar ===================== */
+const saleBadge = (s) => { const [tone, glyph] = SALE_BADGE[s] || ['', '●']; return badge(LABELS.saleStatus[s] || s, tone, glyph); };
+
+function overviewTab(m) {
+  const active = m.sales.filter((s) => s.status === 'ACTIVE');
+  const live = m.sales.filter((s) => s.status !== 'CANCELLED');
+  const income = {}; const debt = {}; const overdue = {}; const thisMonth = {}; const prevMonth = {};
+  const nowKey = m.today.slice(0, 7);
+  const pd = new Date(`${m.today}T00:00:00`); pd.setMonth(pd.getMonth() - 1);
+  const prevKey = `${pd.getFullYear()}-${String(pd.getMonth() + 1).padStart(2, '0')}`;
+  for (const s of live) addTo(income, s.cur, s.paid);
+  for (const s of active) { addTo(debt, s.cur, s.remaining); addTo(overdue, s.cur, s.overdue); }
+  for (const p of m.payments) {
+    if (p.voided || !p.sale || p.sale.status === 'CANCELLED') continue;
+    if (p.date.slice(0, 7) === nowKey) addTo(thisMonth, p.cur, p.amt);
+    if (p.date.slice(0, 7) === prevKey) addTo(prevMonth, p.cur, p.amt);
+  }
+  const stock = m.cars.filter((c) => c.raw.status === 'STOCK').length;
+  const overdueCount = active.filter((s) => s.overdue > 0).length;
+  const kpi = (label, value, sub, crit) => h('div', { class: 'card kpi' }, h('div', { class: 'label' }, label), h('div', { class: `value ${crit ? 'crit' : ''}` }, value), h('div', { class: 'sub' }, sub));
+
+  const curTotals = {};
+  for (const p of m.payments) if (!p.voided && p.sale && p.sale.status !== 'CANCELLED') addTo(curTotals, p.cur, p.amt);
+  const curs = Object.keys(curTotals).sort((a, b) => curTotals[b] - curTotals[a]);
+  if (!curs.length) curs.push('USD');
+  if (!state.chartCur || !curs.includes(state.chartCur)) state.chartCur = curs[0];
+  const cur = state.chartCur;
+
+  const monthKeys = () => {
+    const keys = [...m.payments.map((p) => p.date.slice(0, 7)), ...m.sales.map((s) => s.date.slice(0, 7))].filter(Boolean).sort();
+    if (!keys.length) return [];
+    const out = []; let [y, mo] = keys[0].split('-').map(Number); const [ey, em] = nowKey.split('-').map(Number);
+    while (y < ey || (y === ey && mo <= em)) { out.push(`${y}-${String(mo).padStart(2, '0')}`); mo++; if (mo > 12) { mo = 1; y++; } }
+    return out.slice(-12);
+  };
+  const keys = monthKeys();
+  const label = (k) => ({ label: MONTHS[Number(k.slice(5, 7)) - 1], full: `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` });
+  const payItems = keys.map((k) => ({ ...label(k), value: sum(m.payments.filter((p) => !p.voided && p.sale && p.sale.status !== 'CANCELLED' && p.cur === cur && p.date.slice(0, 7) === k), (p) => p.amt) }));
+  const saleItems = keys.map((k) => ({ ...label(k), value: m.sales.filter((s) => s.status !== 'CANCELLED' && s.date.slice(0, 7) === k).length }));
+
+  const curPicker = curs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Valyuta' }, curs.map((c) => h('button', { type: 'button', 'aria-pressed': String(c === cur), onclick: () => { state.chartCur = c; renderTab(); } }, c))) : null;
+
+  const debtors = active.filter((s) => s.remaining > 0).sort((a, b) => b.remaining - a.remaining).slice(0, 8);
+  return h('div', {},
+    h('div', { class: 'kpis' },
+      kpi('Mashinalar', fmtNum(m.cars.length), `${fmtNum(stock)} omborda · ${fmtNum(m.cars.length - stock)} sotilgan`),
+      kpi('Faol sotuvlar', fmtNum(active.length), `${fmtNum(m.sales.filter((s) => s.status === 'CLOSED').length)} yopilgan · ${fmtNum(m.sales.filter((s) => s.status === 'CANCELLED').length)} bekor qilingan`),
+      kpi('Jami tushum', moneyMap(income), 'bekor qilingan sotuvlarsiz'),
+      kpi('Bu oy tushumi', moneyMap(thisMonth), `O'tgan oy: ${moneyMap(prevMonth)}`),
+      kpi('Qarz qoldig\'i', moneyMap(debt), 'faol sotuvlar bo\'yicha'),
+      kpi("Muddati o'tgan", moneyMap(overdue), `${fmtNum(overdueCount)} ta sotuv`, overdueCount > 0)),
+    h('div', { class: 'charts' },
+      chartCard({ title: `Oylik tushum (${cur})`, sub: curPicker ? [curPicker] : "So'nggi 12 oygacha", items: payItems, cls: '', fmt: (v) => money(v, cur) }),
+      chartCard({ title: 'Oylik sotuvlar soni', sub: "Bekor qilinmaganlar", items: saleItems, cls: 's2', integer: true, fmt: (v) => `${fmtNum(v)} ta` })),
+    h('div', { class: 'card' }, h('h3', { style: 'margin:0 0 10px;font-size:15px' }, 'Qarzi eng ko\'p sotuvlar'),
+      debtors.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Mijoz'), h('th', {}, 'Mashina'), h('th', { class: 'num' }, 'Qoldiq'), h('th', { class: 'num' }, "Muddati o'tgan"))),
+        h('tbody', {}, debtors.map((s) => h('tr', { class: 'click', onclick: () => openSale(s) }, h('td', {}, s.buyer), h('td', {}, s.car ? s.car.model : '—'), h('td', { class: 'num' }, money(s.remaining, s.cur)),
+          h('td', { class: 'num' }, s.overdue ? h('span', { class: 'neg' }, money(s.overdue, s.cur)) : '—')))))) : h('div', { class: 'muted' }, "Qarzdor sotuvlar yo'q")));
+}
+
+function carsTab(m) {
+  return dataTable({
+    id: 'mashinalar', rows: m.cars, defaultSort: { key: 'added', dir: 'desc' }, searchPlaceholder: 'Model yoki raqam bo\'yicha…',
+    searchText: (c) => `${c.raw.model} ${c.raw.plate} ${c.raw.year} ${c.raw.seller_name}`,
+    filters: [{ key: 'status', label: 'Barcha holatlar', options: [{ value: 'STOCK', label: 'Omborda' }, { value: 'SOLD', label: 'Sotilgan' }], test: (c, v) => c.raw.status === v }],
+    onRow: openCar,
+    summary: (rows) => [h('b', {}, fmtNum(rows.length)), ' ta mashina · omborda: ', h('b', {}, fmtNum(rows.filter((c) => c.raw.status === 'STOCK').length))],
+    columns: [
+      { key: 'model', label: 'Model', value: (c) => c.raw.model },
+      { key: 'year', label: 'Yil', value: (c) => c.year },
+      { key: 'plate', label: 'Davlat raqami', value: (c) => c.raw.plate },
+      { key: 'status', label: 'Holati', value: (c) => LABELS.carStatus[c.raw.status], render: (c) => badge(LABELS.carStatus[c.raw.status], c.raw.status === 'SOLD' ? 'good' : 'info', c.raw.status === 'SOLD' ? '✓' : '●') },
+      { key: 'price', label: 'Narxi', num: true, value: (c) => c.price, render: (c) => fmtNum(c.price), csv: (c) => c.price },
+      { key: 'seller', label: 'Sotuvchi', value: (c) => c.raw.seller_name, render: (c) => h('span', {}, c.raw.seller_name || '—', h('span', { class: 'sub' }, c.raw.seller_phone)) },
+      { key: 'buyer', label: 'Xaridor', value: (c) => (c.sale ? c.sale.buyer : ''), render: (c) => (c.sale ? c.sale.buyer : '—') },
+      { key: 'added', label: "Qo'shilgan", value: (c) => c.raw.created_at, render: (c) => fmtDate(c.raw.created_at), csv: (c) => dateStr(c.raw.created_at) },
+    ],
+  });
+}
+
+function salesTab(m) {
+  const money1 = (key, label) => ({ key, label, num: true, value: (s) => s[key], render: (s) => fmtNum(s[key]), csv: (s) => s[key] });
+  return dataTable({
+    id: 'sotuvlar', rows: m.sales, defaultSort: { key: 'date', dir: 'desc' }, searchPlaceholder: 'Mijoz, mashina yoki telefon…',
+    searchText: (s) => `${s.buyer} ${s.phone} ${s.car ? `${s.car.model} ${s.car.plate}` : ''}`,
+    filters: [
+      { key: 'status', label: 'Barcha holatlar', options: Object.entries(LABELS.saleStatus).map(([value, label]) => ({ value, label })), test: (s, v) => s.status === v },
+      { key: 'type', label: 'Barcha turlar', options: Object.entries(LABELS.saleType).map(([value, label]) => ({ value, label })), test: (s, v) => s.type === v },
+      { key: 'overdue', label: "Muddati o'tganlar", options: [{ value: '1', label: "Faqat muddati o'tgan" }], test: (s) => s.overdue > 0 },
+    ],
+    onRow: openSale,
+    summary: (rows) => { const rem = {}; const ov = {}; rows.filter((s) => s.status === 'ACTIVE').forEach((s) => { addTo(rem, s.cur, s.remaining); addTo(ov, s.cur, s.overdue); }); return [h('b', {}, fmtNum(rows.length)), ' ta sotuv · faol qoldiq: ', h('b', {}, moneyMap(rem)), ' · muddati o\'tgan: ', h('b', {}, moneyMap(ov))]; },
+    columns: [
+      { key: 'date', label: 'Sana', value: (s) => s.date, render: (s) => fmtDate(s.date), csv: (s) => s.date },
+      { key: 'buyer', label: 'Mijoz', value: (s) => s.buyer, render: (s) => h('span', {}, s.buyer, h('span', { class: 'sub' }, s.phone)) },
+      { key: 'car', label: 'Mashina', value: (s) => (s.car ? s.car.model : ''), render: (s) => (s.car ? h('span', {}, s.car.model, h('span', { class: 'sub' }, s.car.plate)) : '—') },
+      { key: 'type', label: 'Turi', value: (s) => LABELS.saleType[s.type] },
+      money1('price', 'Narxi'), money1('paid', "To'langan"), money1('remaining', 'Qoldiq'),
+      { key: 'overdue', label: "Muddati o'tgan", num: true, value: (s) => s.overdue, render: (s) => (s.overdue ? h('span', { class: 'neg' }, fmtNum(s.overdue)) : '—'), csv: (s) => s.overdue },
+      { key: 'cur', label: 'Valyuta', value: (s) => s.cur },
+      { key: 'status', label: 'Holati', value: (s) => LABELS.saleStatus[s.status], render: (s) => saleBadge(s.status) },
+    ],
+  });
+}
+
+function paymentsTab(m) {
+  const months = [...new Set(m.payments.map((p) => p.date.slice(0, 7)).filter(Boolean))].sort().reverse();
+  return dataTable({
+    id: 'tolovlar', rows: m.payments, defaultSort: { key: 'date', dir: 'desc' }, searchPlaceholder: 'Chek raqami yoki mijoz…',
+    searchText: (p) => `${p.receipt} ${p.sale ? p.sale.buyer : ''} ${p.sale && p.sale.car ? p.sale.car.model : ''}`,
+    filters: [
+      { key: 'month', label: 'Barcha oylar', options: months.map((k) => ({ value: k, label: `${MONTHS[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}` })), test: (p, v) => p.date.slice(0, 7) === v },
+      { key: 'kind', label: 'Barcha turlar', options: Object.entries(LABELS.kind).map(([value, label]) => ({ value, label })), test: (p, v) => p.kind === v },
+      { key: 'method', label: 'Barcha usullar', options: Object.entries(LABELS.method).map(([value, label]) => ({ value, label })), test: (p, v) => p.method === v },
+    ],
+    onRow: (p) => p.sale && openSale(p.sale),
+    summary: (rows) => { const t = {}; rows.filter((p) => !p.voided).forEach((p) => addTo(t, p.cur, p.amt)); return [h('b', {}, fmtNum(rows.length)), " ta to'lov · jami: ", h('b', {}, moneyMap(t)), ' (bekor qilinganlarsiz)']; },
+    columns: [
+      { key: 'date', label: 'Sana', value: (p) => p.date, render: (p) => fmtDate(p.date), csv: (p) => p.date },
+      { key: 'receipt', label: 'Chek', value: (p) => p.receipt },
+      { key: 'buyer', label: 'Mijoz', value: (p) => (p.sale ? p.sale.buyer : ''), render: (p) => (p.sale ? h('span', {}, p.sale.buyer, h('span', { class: 'sub' }, p.sale.car ? p.sale.car.model : '')) : '—') },
+      { key: 'kind', label: 'Turi', value: (p) => LABELS.kind[p.kind] || p.kind },
+      { key: 'method', label: 'Usul', value: (p) => LABELS.method[p.method] || p.method },
+      { key: 'amt', label: 'Summa', num: true, value: (p) => p.amt, render: (p) => (p.voided ? badge('Bekor qilingan', 'crit', '✕') : h('span', {}, fmtNum(p.amt), p.origCur && p.origCur !== p.cur ? h('span', { class: 'sub' }, money(p.origAmount, p.origCur)) : null)), csv: (p) => (p.voided ? 0 : p.amt) },
+      { key: 'cur', label: 'Valyuta', value: (p) => p.cur },
+    ],
+  });
+}
+
+function clientsTab(m) {
+  const tot = (r, key) => sum(Object.values(r[key]));
+  return dataTable({
+    id: 'mijozlar', rows: m.clients, defaultSort: { key: 'remaining', dir: 'desc' }, searchPlaceholder: 'Ism yoki telefon…',
+    searchText: (c) => `${c.name} ${c.phone}`,
+    filters: [{ key: 'debt', label: 'Barcha mijozlar', options: [{ value: '1', label: 'Qarzdorlar' }], test: (c) => tot(c, 'remaining') > 0 }],
+    onRow: (c) => openDialog(c.name, [section('Mijoz', kv([['Telefon', c.phone], ['Pasport', pii(c.passport)], ['JSHSHIR', pii(c.pinfl)]])), section('Sotuvlari', h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Sana'), h('th', {}, 'Mashina'), h('th', { class: 'num' }, 'Qoldiq'), h('th', {}, 'Holati'))),
+      h('tbody', {}, c.sales.map((s) => h('tr', { class: 'click', onclick: () => openSale(s) }, h('td', {}, fmtDate(s.date)), h('td', {}, s.car ? s.car.model : '—'), h('td', { class: 'num' }, money(s.remaining, s.cur)), h('td', {}, saleBadge(s.status))))))))]),
+    summary: (rows) => [h('b', {}, fmtNum(rows.length)), ' ta mijoz'],
+    columns: [
+      { key: 'name', label: 'Mijoz', value: (c) => c.name, render: (c) => h('span', {}, c.name, h('span', { class: 'sub' }, c.phone)) },
+      { key: 'passport', label: 'Pasport', value: (c) => c.passport, render: (c) => pii(c.passport), csv: (c) => pii(c.passport) },
+      { key: 'count', label: 'Sotuvlar', num: true, value: (c) => c.sales.length },
+      { key: 'total', label: 'Jami', num: true, value: (c) => tot(c, 'total'), render: (c) => moneyMap(c.total), csv: (c) => moneyMap(c.total) },
+      { key: 'paid', label: "To'langan", num: true, value: (c) => tot(c, 'paid'), render: (c) => moneyMap(c.paid), csv: (c) => moneyMap(c.paid) },
+      { key: 'remaining', label: 'Qoldiq', num: true, value: (c) => tot(c, 'remaining'), render: (c) => moneyMap(c.remaining), csv: (c) => moneyMap(c.remaining) },
+      { key: 'overdue', label: "Muddati o'tgan", num: true, value: (c) => tot(c, 'overdue'), render: (c) => (tot(c, 'overdue') ? h('span', { class: 'neg' }, moneyMap(c.overdue)) : '—'), csv: (c) => moneyMap(c.overdue) },
+    ],
+  });
+}
+
+const TABS = [
+  { id: 'overview', label: 'Umumiy', render: overviewTab },
+  { id: 'sales', label: 'Sotuvlar', render: salesTab, count: (m) => m.sales.length },
+  { id: 'payments', label: "To'lovlar", render: paymentsTab, count: (m) => m.payments.length },
+  { id: 'clients', label: 'Mijozlar', render: clientsTab, count: (m) => m.clients.length },
+  { id: 'cars', label: 'Mashinalar', render: carsTab, count: (m) => m.cars.length },
+];
+
+/* ===================== Ekranlar ===================== */
+const app = document.getElementById('app');
+const topbar = document.getElementById('topbar');
+
+function renderTop(unlocked) {
+  const brand = h('div', { class: 'brand' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, '🚗'), 'AvtoDiler zaxira');
+  if (!unlocked) { topbar.replaceChildren(brand); return; }
+  const m = state.model;
+  topbar.replaceChildren(brand,
+    h('span', { class: 'meta' }, [m.dealer ? m.dealer.name : '', state.backupDate ? ` · zaxira: ${state.backupDate}` : ''].join('')),
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn', type: 'button', 'aria-pressed': String(state.reveal), onclick: () => { state.reveal = !state.reveal; renderTop(true); renderTab(); } }, state.reveal ? '🙈 Pasport/JSHSHIRni yashirish' : "👁 Pasport/JSHSHIRni ko'rsatish"),
+    h('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, '🔒 Qulflash'));
+}
+
+function renderTab() {
+  const m = state.model;
+  const tabs = h('div', { class: 'tabs', role: 'tablist' }, TABS.map((t) => h('button', {
+    class: 'tab', role: 'tab', type: 'button', 'aria-selected': String(t.id === state.tab), onclick: () => { state.tab = t.id; renderTab(); },
+  }, t.label, t.count ? h('span', { class: 'count' }, fmtNum(t.count(m))) : null)));
+  app.replaceChildren(tabs, TABS.find((t) => t.id === state.tab).render(m));
+}
+
+function parseBackupDate(name) {
+  const m = /backup_(\d{2})_(\d{2})_(\d{4})_(\d{2})(\d{2})(\d{2})?/.exec(name);
+  return m ? `${m[1]}.${m[2]}.${m[3]} ${m[4]}:${m[5]}${m[6] ? `:${m[6]}` : ''}` : '';
+}
+
+function renderUnlock() {
+  renderTop(false);
+  const err = h('div');
+  const backup = h('input', { type: 'file', id: 'f-backup' });
+  const key = h('input', { type: 'file', id: 'f-key' });
+  const pass = h('input', { type: 'password', id: 'f-pass', autocomplete: 'off', spellcheck: 'false' });
+  const go = h('button', { class: 'btn primary', type: 'submit' }, 'Ochish');
+  const form = h('form', { class: 'card unlock', onsubmit: async (e) => {
+    e.preventDefault();
+    err.replaceChildren();
+    if (!backup.files[0] || !key.files[0] || !pass.value) {
+      err.replaceChildren(h('div', { class: 'error' }, 'Zaxira fayli, maxfiy kalit fayli va parolni kiriting.'));
+      return;
+    }
+    go.disabled = true; go.textContent = 'Ochilmoqda…';
+    try {
+      const tar = await decryptBackup(backup.files[0], key.files[0], pass.value);
+      const files = untar(tar);
+      if (!files['data.sql']) throw new Error("Zaxira ichida data.sql topilmadi (eski format bo'lishi mumkin)");
+      state.fileName = backup.files[0].name;
+      state.backupDate = parseBackupDate(state.fileName);
+      state.model = buildModel(parseCopyTables(new TextDecoder().decode(files['data.sql'])));
+      pass.value = '';
+      renderTop(true); renderTab(); armAutoLock();
+    } catch (ex) {
+      go.disabled = false; go.textContent = 'Ochish';
+      err.replaceChildren(h('div', { class: 'error' }, 'Ochib bo\'lmadi: parol yoki kalit noto\'g\'ri, yoki fayl shu kalit bilan shifrlanmagan.', h('details', {}, h('summary', {}, 'Texnik tafsilot'), String(ex && ex.message || ex))));
+    }
+  } },
+  h('h1', {}, 'Zaxirani ochish'),
+  h('p', {}, 'Telegramdan olingan zaxira faylini va maxfiy kalitingizni tanlang. Hammasi shu qurilmaning o\'zida ochiladi.'),
+  err,
+  h('div', { class: 'field' }, h('label', { for: 'f-backup' }, 'Zaxira fayli'), backup, h('span', { class: 'hint' }, 'Masalan: backup_03_11_2026_000000.tar.gpg')),
+  h('div', { class: 'field' }, h('label', { for: 'f-key' }, 'Maxfiy kalit fayli'), key, h('span', { class: 'hint' }, 'Sizga alohida va xavfsiz berilgan .asc fayl')),
+  h('div', { class: 'field' }, h('label', { for: 'f-pass' }, 'Kalit paroli'), pass),
+  go,
+  h('ul', { class: 'assure' },
+    h('li', {}, "Ma'lumot internetga yuborilmaydi — bu sahifa tarmoqqa ulanishdan bloklangan."),
+    h('li', {}, 'Kalit va parol hech qayerda saqlanmaydi.'),
+    h('li', {}, "10 daqiqa harakatsiz qolsa, sahifa o'zi qulflanadi.")));
+  app.replaceChildren(form);
+}
+
+let lockTimer = null;
+function armAutoLock() {
+  const reset = () => { clearTimeout(lockTimer); lockTimer = setTimeout(() => location.reload(), 10 * 60 * 1000); };
+  ['click', 'keydown', 'mousemove', 'touchstart', 'scroll'].forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
+  reset();
+}
+
+renderUnlock();
+})();
+</script>
+</body>
+</html>
