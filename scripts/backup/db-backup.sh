@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 #
-# AvtoDiler — PostgreSQL bazasining kunlik zaxira nusxasini oladi, GPG bilan
-# shifrlaydi va Telegram guruhga yuboradi.
+# AvtoDiler — PostgreSQL bazasining kunlik zaxira nusxasini oladi va Telegram guruhga yuboradi.
 #
-# Ishlatilishi:  bash db-backup.sh
-# Cron (har kuni 00:00): 0 0 * * * BACKUP_ENV_FILE=/etc/avtodiler/backup.env /opt/avtodiler/scripts/backup/db-backup.sh >> /var/log/avtodiler-backup.log 2>&1
+# Ishlatilishi:  bash db-backup.sh   (repodagi nusxadan ishga tushiriladi — export-report.mjs shu yerdan topiladi)
+# Cron (har kuni 00:00): 0 0 * * * BACKUP_ENV_FILE=/etc/avtodiler/backup.env bash /var/www/avto-diler-backend/scripts/backup/db-backup.sh >> /var/log/avtodiler-backup.log 2>&1
 # Sinov (Telegram'ga yubormaydi, xabarlarni ekranga chiqaradi): DRY_RUN=1 bash db-backup.sh
 #
 # Sozlamalar BACKUP_ENV_FILE (standart: /etc/avtodiler/backup.env) faylidan o'qiladi —
 # u repoda emas, serverda, 600 ruxsat bilan turadi. Namuna: scripts/backup/backup.env.example
 #
-# Yuboriladigan fayl: backup_KUN_OY_YIL_SOATDAQIQASEKUND.tar.gpg. Ichida (shifrlangan):
-#   database.dump — pg_dump custom format (restore.sh bilan qayta tiklash uchun)
-#   data.sql      — shu dump'dan olingan o'qiladigan ma'lumotlar (viewer/backup-viewer.html uchun)
+# Har kuni ikki fayl yuboriladi (nomda faqat sana: backup_KUN_OY_YIL):
+#   backup_KUN_OY_YIL.xlsx    — mijoz uchun parolli Excel hisobot (REPORT_PASSWORD berilgan bo'lsa)
+#   backup_KUN_OY_YIL.tar.gpg — texnik zaxira, GPG bilan shifrlangan. Ichida:
+#       database.dump — pg_dump custom format (restore.sh bilan qayta tiklash uchun)
+#       data.sql      — shu dump'dan olingan o'qiladigan ma'lumotlar (viewer/backup-viewer.html uchun)
 #
-# Talab qilinadigan dastur(lar): pg_dump, pg_restore, gpg, tar, curl, sha256sum, split, flock, shred
+# Talab qilinadigan dastur(lar): pg_dump, pg_restore, gpg, tar, curl, sha256sum, split, flock, shred;
+# Excel hisobot uchun qo'shimcha: node va backend'ning `pnpm build` qilingan nusxasi.
 set -Eeuo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ---------------------------------------------------------------------------
 # 0. Sozlamalarni yuklash
@@ -48,6 +51,10 @@ RETENTION_COUNT="${RETENTION_COUNT:-5}"                   # lokalda nechta oxirg
 TELEGRAM_CHUNK_BYTES="${TELEGRAM_CHUNK_BYTES:-45000000}"  # ~45MB (Telegram limiti 50MB)
 LOCK_FILE="${LOCK_FILE:-/var/run/avtodiler-backup.lock}"
 LOG_FILE="${LOG_FILE:-/var/log/avtodiler-backup.log}"
+REPORT_SCRIPT="${REPORT_SCRIPT:-${SCRIPT_DIR}/export-report.mjs}"
+NODE_BIN="${NODE_BIN:-node}"   # cron'ning PATH'ida node bo'lmasa, to'liq yo'lni bering (masalan nvm bilan o'rnatilgan bo'lsa)
+# Mijoz hisoboti (Excel) shu chatga boradi; berilmasa texnik zaxira bilan bir chatga.
+TELEGRAM_CLIENT_CHAT_ID="${TELEGRAM_CLIENT_CHAT_ID:-${TELEGRAM_CHAT_ID:-}}"
 
 # GPG_RECIPIENT bir nechta bo'lishi mumkin (bo'sh joy bilan): masalan dasturchi va mijoz kaliti.
 # Har biri zaxirani o'z maxfiy kaliti bilan ocha oladi.
@@ -64,6 +71,7 @@ done
 # shuning uchun doim haqiqiy newline belgisi ishlatiladi.
 NL=$'\n'
 WORK_DIR=""
+REPORT_FILE=""
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
@@ -88,13 +96,13 @@ tg_send_message() {
 }
 
 tg_send_document() {
-  local file_path="$1" caption="$2"
+  local file_path="$1" caption="$2" chat_id="${3:-${TELEGRAM_CHAT_ID:-}}"
   if [[ "$DRY_RUN" == "1" ]]; then
     printf '[DRY_RUN] sendDocument: %s\n%s\n' "$(basename "$file_path")" "$caption"
     return 0
   fi
   tg_api sendDocument \
-    -F "chat_id=${TELEGRAM_CHAT_ID}" \
+    -F "chat_id=${chat_id}" \
     -F "document=@${file_path}" \
     -F "caption=${caption}" \
     -F "parse_mode=HTML"
@@ -106,6 +114,10 @@ cleanup() {
   if [[ -n "$WORK_DIR" && -d "$WORK_DIR" ]]; then
     find "$WORK_DIR" -type f -exec shred -u {} + 2>/dev/null || true
     rm -rf "$WORK_DIR"
+  fi
+  # Mijoz hisoboti (parolli Excel) yuborilgach lokalda saqlanmaydi.
+  if [[ -n "$REPORT_FILE" && -f "$REPORT_FILE" ]]; then
+    shred -u "$REPORT_FILE" 2>/dev/null || rm -f "$REPORT_FILE"
   fi
 }
 trap cleanup EXIT
@@ -138,15 +150,21 @@ chmod 700 "$BACKUP_DIR"
 WORK_DIR="$(mktemp -d "${BACKUP_DIR}/.work.XXXXXX")"
 chmod 700 "$WORK_DIR"
 
-TIMESTAMP="$(date '+%d_%m_%Y_%H%M%S')"      # kun_oy_yil_soatdaqiqasekund
-DISPLAY_DATE="$(date '+%d.%m.%Y %H:%M:%S')"
-BASENAME="backup_${TIMESTAMP}"
+DISPLAY_DATE="$(date '+%d.%m.%Y %H:%M:%S')"   # xabarda: kun.oy.yil soat:daqiqa:sekund
+# Fayl nomida faqat sana. Shu kunda qayta ishga tushirilsa, eskisi ustiga yozilmasligi uchun _2, _3 qo'shiladi.
+DAY_STAMP="$(date '+%d_%m_%Y')"
+BASENAME="backup_${DAY_STAMP}"
+run_no=1
+while [[ -e "${BACKUP_DIR}/${BASENAME}.tar.gpg" ]]; do
+  run_no=$((run_no + 1))
+  BASENAME="backup_${DAY_STAMP}_${run_no}"
+done
 DUMP_FILE="${WORK_DIR}/database.dump"
 DATA_FILE="${WORK_DIR}/data.sql"
 PAYLOAD_FILE="${WORK_DIR}/payload.tar"
 ENCRYPTED_FILE="${BACKUP_DIR}/${BASENAME}.tar.gpg"
 
-log "=== Zaxira boshlandi: ${TIMESTAMP} ==="
+log "=== Zaxira boshlandi: ${BASENAME} ==="
 
 # ---------------------------------------------------------------------------
 # 3. Bazani dump qilish — pg_dump custom format (-Fc)
@@ -205,9 +223,37 @@ ENC_SIZE_BYTES=$(stat -c%s "$ENCRYPTED_FILE" 2>/dev/null || stat -f%z "$ENCRYPTE
 log "Shifrlash tugadi. Hajm: $(du -h "$ENCRYPTED_FILE" | cut -f1), SHA256: ${ENC_CHECKSUM}"
 
 # ---------------------------------------------------------------------------
-# 5. Telegram'ga yuborish (50MB limitidan oshsa — qismlarga bo'lib yuboriladi)
+# 5. Mijoz uchun parolli Excel hisobot (ixtiyoriy). Bu bosqich muvaffaqiyatsiz
+#    bo'lsa ham asosiy (texnik) zaxira baribir yuboriladi.
+# ---------------------------------------------------------------------------
+if [[ -n "${REPORT_PASSWORD:-}" ]]; then
+  log "Excel hisobot tayyorlanmoqda..."
+  REPORT_FILE="${BACKUP_DIR}/${BASENAME}.xlsx"
+  if ! DATABASE_URL="$DATABASE_URL" REPORT_PASSWORD="$REPORT_PASSWORD" "$NODE_BIN" "$REPORT_SCRIPT" "$REPORT_FILE" "$DISPLAY_DATE"; then
+    log "OGOHLANTIRISH: Excel hisobot yaratilmadi (texnik zaxira baribir yuboriladi)"
+    tg_send_message "⚠️ Excel hisobot yaratilmadi, texnik zaxira esa tayyor. Dasturchiga xabar bering."
+    REPORT_FILE=""
+  fi
+else
+  log "REPORT_PASSWORD berilmagan — Excel hisobot o'tkazib yuborildi."
+fi
+
+# ---------------------------------------------------------------------------
+# 6. Telegram'ga yuborish (texnik fayl 50MB limitidan oshsa — qismlarga bo'lib yuboriladi)
 # ---------------------------------------------------------------------------
 CAPTION="🗄 <b>AvtoDiler — kunlik zaxira</b>${NL}📅 Sana: ${DISPLAY_DATE}${NL}🔒 Ma'lumotlar xavfsizlik bilan to'liq ta'minlangan"
+
+if [[ -n "$REPORT_FILE" ]]; then
+  REPORT_SIZE_BYTES=$(stat -c%s "$REPORT_FILE" 2>/dev/null || stat -f%z "$REPORT_FILE")
+  if (( REPORT_SIZE_BYTES > TELEGRAM_CHUNK_BYTES )); then
+    log "OGOHLANTIRISH: Excel hisobot Telegram limitidan katta, yuborilmadi"
+    tg_send_message "⚠️ Excel hisobot Telegram limitidan katta bo'lib ketdi, yuborilmadi. Dasturchiga xabar bering."
+  else
+    tg_send_document "$REPORT_FILE" "${CAPTION}${NL}🔑 Faylni ochishda parol so'raladi" "$TELEGRAM_CLIENT_CHAT_ID"
+  fi
+  # Mijozga ikkita bir xil xabar ketmasligi uchun texnik nusxa qisqa izoh bilan yuboriladi.
+  CAPTION="🔧 <b>Texnik nusxa</b> (tiklash uchun, shifrlangan)${NL}📅 Sana: ${DISPLAY_DATE}"
+fi
 
 if (( ENC_SIZE_BYTES > TELEGRAM_CHUNK_BYTES )); then
   log "Fayl ${TELEGRAM_CHUNK_BYTES} baytdan katta — qismlarga bo'linmoqda..."
@@ -231,7 +277,7 @@ fi
 log "Telegram'ga muvaffaqiyatli yuborildi."
 
 # ---------------------------------------------------------------------------
-# 6. Lokal tozalash — faqat oxirgi N nusxa saqlanadi (faqat shu skript yaratgan
+# 7. Lokal tozalash — faqat oxirgi N nusxa saqlanadi (faqat shu skript yaratgan
 #    zaxira fayllari o'chiriladi, ishlab chiqarish ma'lumotlariga tegilmaydi).
 # ---------------------------------------------------------------------------
 log "Eski zaxira fayllari tozalanmoqda (oxirgi ${RETENTION_COUNT} tasi saqlanadi)..."
