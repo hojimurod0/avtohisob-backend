@@ -50,9 +50,7 @@ export class AppConfigService {
           ? rawAppUrl
           : `https://${rawAppUrl}`
         ).replace(/\/+$/, '')
-      : isProd
-        ? 'https://api.avtodiller.uz'
-        : `http://localhost:${port}`;
+      : `http://localhost:${port}`;
 
     this._server = {
       port,
@@ -66,7 +64,7 @@ export class AppConfigService {
     // 2. Database Configuration
     const dbUrl =
       process.env.DATABASE_URL?.trim() ||
-      'postgresql://postgres:postgres@localhost:5432/avto_diller_db?schema=public';
+      'postgresql://postgres:postgres@localhost:5432/avto_hisob_db?schema=public';
 
     this._database = {
       url: dbUrl,
@@ -76,9 +74,9 @@ export class AppConfigService {
     // Kodga yozilgan zaxira kalitlar faqat lokal ishlab chiqish uchun. Production'da ular hammaga ma'lum
     // bo'lgani uchun ishlatilmaydi — kalit berilmasa yoki zaxirasi bilan bir xil bo'lsa, server ishga tushmaydi.
     const DEV_ACCESS_SECRET =
-      'avto_diller_super_secure_access_token_secret_key_2026_xyz';
+      'avtohisob_dev_access_secret_CHANGE_ME';
     const DEV_REFRESH_SECRET =
-      'avto_diller_super_secure_refresh_token_secret_key_2026_abc';
+      'avtohisob_dev_refresh_secret_CHANGE_ME';
     const requireSecret = (name: string, devFallback: string): string => {
       const value = process.env[name]?.trim();
       if (!isProd) return value || devFallback;

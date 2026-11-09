@@ -27,6 +27,7 @@ import { CarsService } from './cars.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
 import { UpdateCarDto } from './dto/update-car.dto.js';
 import { GetCarsDto } from './dto/get-cars.dto.js';
+import { CreateExpenseDto } from './dto/create-expense.dto.js';
 import { PaginatedCarsResponseDto } from './dto/cars-response.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
@@ -99,6 +100,40 @@ export class CarsController {
     @Param('id') id: string,
   ) {
     return this.carsService.deleteCar(dealershipId, id);
+  }
+
+  @Get('cars/:id/expenses')
+  @ApiOperation({ summary: 'Mashina xarajatlari roʻyxati' })
+  async getExpenses(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
+  ) {
+    return this.carsService.getExpenses(dealershipId, id);
+  }
+
+  @Post('cars/:id/expenses')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Mashinaga xarajat qoʻshish',
+    description:
+      '"Mashina olingan narxi" nomli xarajat — olingan narx (tannarx asosi).',
+  })
+  async addExpense(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
+    @Body() dto: CreateExpenseDto,
+  ) {
+    return this.carsService.addExpense(dealershipId, id, dto);
+  }
+
+  @Delete('expenses/:expenseId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Xarajatni oʻchirish' })
+  async deleteExpense(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('expenseId') expenseId: string,
+  ) {
+    return this.carsService.deleteExpense(dealershipId, expenseId);
   }
 
   @Post('cars/:id/passport-photo')

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# AvtoDiler — Telegram'dan olingan shifrlangan zaxira (backup_*.tar.gpg) faylini
+# AvtoHisob — Telegram'dan olingan shifrlangan zaxira (backup_*.tar.gpg) faylini
 # dechifrlab, PostgreSQL bazasiga qayta tiklaydi.
 #
 # Ishlatilishi:

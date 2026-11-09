@@ -8,10 +8,12 @@ import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
 import { UpdateCarDto } from './dto/update-car.dto.js';
+import { CreateExpenseDto } from './dto/create-expense.dto.js';
 import {
   diffInDays,
   formatDateString,
   getTashkentToday,
+  parseDateString,
 } from '../../common/helpers/tashkent-date.helper.js';
 import {
   isSpecialPlate,
@@ -43,6 +45,7 @@ export class CarsService {
     car: any,
     daysInStock: number,
     activeSale?: any,
+    totalExpenses = 0,
   ) {
     return {
       id: car.id,
@@ -51,6 +54,7 @@ export class CarsService {
       plate: car.plate,
       status: String(car.status).toLowerCase(),
       price: Number(car.price),
+      total_expenses: totalExpenses,
       seller_name: car.sellerName || '',
       seller_phone: car.sellerPhone || '',
       seller_passport: car.sellerPassport || '',
@@ -126,12 +130,22 @@ export class CarsService {
       this.prisma.car.count({ where }),
     ]);
 
+    const sums = await this.expenseTotals(
+      dealershipId,
+      cars.map((c) => c.id),
+    );
+
     const formattedCars = cars.map((car) => {
       const createdAtStr = formatDateString(car.createdAt);
       const daysInStock = Math.max(0, diffInDays(today, createdAtStr));
       const activeSale = car.sales?.[0] || null;
 
-      return this.formatCar(car, daysInStock, activeSale);
+      return this.formatCar(
+        car,
+        daysInStock,
+        activeSale,
+        sums.get(car.id) ?? 0,
+      );
     });
 
     return buildPaginatedResult(formattedCars, totalItems, page, limit);
@@ -168,8 +182,9 @@ export class CarsService {
     const createdAtStr = formatDateString(car.createdAt);
     const daysInStock = Math.max(0, diffInDays(today, createdAtStr));
     const activeSale = car.sales?.[0] || null;
+    const sums = await this.expenseTotals(dealershipId, [car.id]);
 
-    return this.formatCar(car, daysInStock, activeSale);
+    return this.formatCar(car, daysInStock, activeSale, sums.get(car.id) ?? 0);
   }
 
   async createCar(dealershipId: string, dto: CreateCarDto) {
@@ -310,7 +325,9 @@ export class CarsService {
       diffInDays(today, formatDateString(updated.createdAt)),
     );
 
-    return this.formatCar(updated, daysInStock);
+    const sums = await this.expenseTotals(dealershipId, [id]);
+
+    return this.formatCar(updated, daysInStock, undefined, sums.get(id) ?? 0);
   }
 
   async deleteCar(dealershipId: string, id: string) {
@@ -420,5 +437,74 @@ export class CarsService {
     }
 
     return car;
+  }
+
+  /** Mashinalar bo'yicha jami xarajat (bitta so'rov bilan). */
+  private async expenseTotals(dealershipId: string, carIds: string[]) {
+    const map = new Map<string, number>();
+    if (carIds.length === 0) return map;
+
+    const rows = await this.prisma.carExpense.groupBy({
+      by: ['carId'],
+      where: { dealershipId, carId: { in: carIds } },
+      _sum: { amount: true },
+    });
+    for (const r of rows) map.set(r.carId, Number(r._sum.amount ?? 0));
+    return map;
+  }
+
+  private formatExpense(e: any) {
+    return {
+      id: e.id,
+      car_id: e.carId,
+      date: formatDateString(e.date),
+      title: e.title,
+      amount: Number(e.amount),
+      created_at: e.createdAt,
+    };
+  }
+
+  async getExpenses(dealershipId: string, carId: string) {
+    await this.findCarOrThrow(dealershipId, carId);
+
+    const list = await this.prisma.carExpense.findMany({
+      where: { dealershipId, carId },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    return list.map((e) => this.formatExpense(e));
+  }
+
+  async addExpense(dealershipId: string, carId: string, dto: CreateExpenseDto) {
+    await this.findCarOrThrow(dealershipId, carId);
+
+    const expense = await this.prisma.carExpense.create({
+      data: {
+        dealershipId,
+        carId,
+        date: parseDateString(dto.date),
+        title: dto.title.trim(),
+        amount: BigInt(dto.amount),
+      },
+    });
+
+    return this.formatExpense(expense);
+  }
+
+  async deleteExpense(dealershipId: string, expenseId: string) {
+    const expense = await this.prisma.carExpense.findFirst({
+      where: { id: expenseId, dealershipId },
+    });
+
+    if (!expense) {
+      throw new NotFoundException({
+        code: 'EXPENSE_NOT_FOUND',
+        message: 'Xarajat topilmadi',
+      });
+    }
+
+    await this.prisma.carExpense.delete({ where: { id: expenseId } });
+
+    return { message: 'Xarajat o‘chirildi' };
   }
 }

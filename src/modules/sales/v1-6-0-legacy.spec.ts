@@ -65,6 +65,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         findMany: vi.fn().mockResolvedValue([{ token: 'tok-1' }]),
       },
       $queryRaw: vi.fn().mockResolvedValue([]),
+      carExpense: { groupBy: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb: any) => cb(mockPrisma)),
     };
   });

@@ -66,6 +66,7 @@ model Dealership {
   refreshTokens RefreshToken[]
   deviceTokens  DeviceToken[]
   cars          Car[]
+  carExpenses   CarExpense[]
   sales         Sale[]
   payments      Payment[]
   notifications Notification[]
@@ -109,6 +110,7 @@ model Car {
 
   dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
   sales      Sale[]
+  expenses   CarExpense[]
 
   @@index([dealershipId])
   @@index([dealershipId, status])
@@ -250,4 +252,22 @@ model AuditLog {
 
   @@index([dealershipId])
   @@map("audit_log")
+}
+
+/// Mashina xarajati. "Mashina olingan narxi" nomli yozuv — olingan narx (tannarx asosi), qolganlari — ta'mir, hujjat va h.k.
+model CarExpense {
+  id           String   @id @default(uuid())
+  dealershipId String   @map("dealership_id")
+  carId        String   @map("car_id")
+  date         DateTime @db.Date
+  title        String   @db.VarChar(80)
+  amount       BigInt
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  car        Car        @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  @@index([carId])
+  @@index([dealershipId])
+  @@map("car_expenses")
 }

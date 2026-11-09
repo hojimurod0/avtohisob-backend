@@ -48,7 +48,6 @@ async function bootstrap() {
   const configuredOrigins = configService.server.allowedOrigins;
   // Lokal ishlab chiqish manzillari faqat development rejimida ruxsat etiladi.
   const defaultAllowedOrigins = [
-    'https://avto-diler-frontend.vercel.app',
     ...(configService.server.isProd
       ? []
       : [
@@ -71,13 +70,8 @@ async function bootstrap() {
         return callback(null, true);
       }
 
-      // Vercel: faqat shu loyihaning domeni va uning preview'lari (istalgan *.vercel.app emas).
-      if (
-        defaultAllowedOrigins.includes(origin) ||
-        /^https:\/\/avto-diler-frontend(-[a-z0-9-]+)?\.vercel\.app$/.test(
-          origin,
-        )
-      ) {
+      // Boshqa domenlar ALLOWED_ORIGINS (vergul bilan) orqali beriladi.
+      if (defaultAllowedOrigins.includes(origin)) {
         return callback(null, true);
       }
 
@@ -146,9 +140,9 @@ async function bootstrap() {
   const baseUrl = isProd ? appUrl : localUrl;
 
   const config = new DocumentBuilder()
-    .setTitle('Avto Diller API (v1)')
+    .setTitle('AvtoHisob API (v1)')
     .setDescription(
-      'Avto Diller / Avtomobil savdosi va dilerlik markazlari uchun professional enterprise backend API hujjati.',
+      'AvtoHisob / Avtomobil savdosi va dilerlik markazlari uchun professional enterprise backend API hujjati.',
     )
     .setVersion('1.0.0')
     .addServer(appUrl, 'Production server (HTTPS)')
@@ -184,7 +178,7 @@ async function bootstrap() {
       if (!authHeader || !authHeader.startsWith('Basic ')) {
         res.setHeader(
           'WWW-Authenticate',
-          'Basic realm="Avto Diller API Documentation"',
+          'Basic realm="AvtoHisob API Documentation"',
         );
 
         return res
@@ -210,7 +204,7 @@ async function bootstrap() {
 
       res.setHeader(
         'WWW-Authenticate',
-        'Basic realm="Avto Diller API Documentation"',
+        'Basic realm="AvtoHisob API Documentation"',
       );
 
       return res.status(401).send('Login yoki parol noto‘g‘ri');
@@ -220,7 +214,7 @@ async function bootstrap() {
   });
 
   SwaggerModule.setup('api/docs', app, document, {
-    customSiteTitle: 'Avto Diller API Dokumentatsiyasi',
+    customSiteTitle: 'AvtoHisob API Dokumentatsiyasi',
     swaggerOptions: {
       persistAuthorization: true,
       filter: true,
@@ -230,7 +224,7 @@ async function bootstrap() {
   await app.listen(port);
 
   logger.log(
-    `Avto Diller backend muvaffaqiyatli ishga tushdi: ${baseUrl}/api/v1`,
+    `AvtoHisob backend muvaffaqiyatli ishga tushdi: ${baseUrl}/api/v1`,
   );
 
   if (swaggerEnabled) {

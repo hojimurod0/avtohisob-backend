@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: 'avto-diler-backend',
+      name: 'avtohisob-backend',
       script: 'dist/main.js',
       instances: 1,
       autorestart: true,

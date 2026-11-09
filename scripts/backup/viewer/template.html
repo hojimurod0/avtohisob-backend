@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--CSP-->
-<title>AvtoDiler — Zaxira ko'ruvchi</title>
+<title>AvtoHisob — Zaxira ko'ruvchi</title>
 <style>
 :root {
   color-scheme: light dark;
@@ -744,7 +744,7 @@ const app = document.getElementById('app');
 const topbar = document.getElementById('topbar');
 
 function renderTop(unlocked) {
-  const brand = h('div', { class: 'brand' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, '🚗'), 'AvtoDiler zaxira');
+  const brand = h('div', { class: 'brand' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, '🚗'), 'AvtoHisob zaxira');
   if (!unlocked) { topbar.replaceChildren(brand); return; }
   const m = state.model;
   topbar.replaceChildren(brand,

@@ -1,4 +1,4 @@
-name: Avto diler backend Production CI/CD
+name: AvtoHisob backend Production CI/CD
 
 # Serverga faqat `production` branch chiqadi. `test` va ishchi branchlarda faqat build + testlar.
 on:
@@ -12,7 +12,7 @@ on:
       - production
 
 concurrency:
-  group: avto-diler-production-deployment
+  group: avtohisob-production-deployment
   cancel-in-progress: true
 
 jobs:
@@ -66,7 +66,7 @@ jobs:
           port: ${{ secrets.SERVER_PORT || 22 }}
           script_stop: true
           script: |
-            echo ">> [DEPLOY] Serverda Avto Diller Backend avtomatik yangilanishi boshlandi..."
+            echo ">> [DEPLOY] Serverda AvtoHisob Backend avtomatik yangilanishi boshlandi..."
             cd ${{ secrets.PROJECT_PATH }}
             # Server kodi doim origin/production bilan aynan bir xil (.env va storage/ git'da yo'q — tegilmaydi).
             git fetch origin production
@@ -78,4 +78,4 @@ jobs:
             pnpm run build
             pm2 startOrReload ecosystem.config.cjs --env production
             pm2 save
-            echo ">> [DEPLOY] Avto Diller Backend muvaffaqiyatli ishga tushirildi!"
+            echo ">> [DEPLOY] AvtoHisob Backend muvaffaqiyatli ishga tushirildi!"

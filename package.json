@@ -1,7 +1,7 @@
 {
-  "name": "avto-diller-backend",
+  "name": "avtohisob-backend",
   "version": "1.0.0",
-  "description": "Enterprise Avto Diller / Auto Dealer platform backend built with NestJS 12, Prisma 7, and Node.js 22/24 Pure ESM",
+  "description": "Enterprise AvtoHisob / Auto Dealer platform backend built with NestJS 12, Prisma 7, and Node.js 22/24 Pure ESM",
   "author": "Antigravity Architecture Team",
   "private": true,
   "license": "UNLICENSED",

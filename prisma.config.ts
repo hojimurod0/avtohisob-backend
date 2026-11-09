@@ -7,6 +7,6 @@ export default defineConfig({
     path: './prisma/migrations',
   },
   datasource: {
-    url: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/avto_diller_db?schema=public',
+    url: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/avto_hisob_db?schema=public',
   },
 });

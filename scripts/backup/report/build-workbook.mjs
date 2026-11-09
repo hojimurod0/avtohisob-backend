@@ -129,7 +129,7 @@ function monthKeys(data) {
 function addOverviewSheet(wb, data, backupLabel) {
   const ws = wb.addWorksheet('Umumiy');
   [34, 24, 18, 18, 18].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
-  ws.getCell('A1').value = 'AvtoDiler — zaxira hisoboti';
+  ws.getCell('A1').value = 'AvtoHisob — zaxira hisoboti';
   ws.getCell('A1').font = { bold: true, size: 18 };
   ws.getCell('A2').value = `Sana: ${backupLabel}`;
   if (data.dealerName) ws.getCell('A3').value = data.dealerName;
@@ -243,7 +243,7 @@ function clientRows(data) {
 
 export async function buildReportWorkbook(data, backupLabel) {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'AvtoDiler';
+  wb.creator = 'AvtoHisob';
   wb.created = new Date();
 
   addOverviewSheet(wb, data, backupLabel);

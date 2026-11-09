@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# AvtoDiler — PostgreSQL bazasining kunlik zaxira nusxasini oladi va Telegram guruhga yuboradi.
+# AvtoHisob — PostgreSQL bazasining kunlik zaxira nusxasini oladi va Telegram guruhga yuboradi.
 #
 # Ishlatilishi:  bash db-backup.sh   (repodagi nusxadan ishga tushiriladi — export-report.mjs shu yerdan topiladi)
-# Cron (har kuni 00:00): 0 0 * * * BACKUP_ENV_FILE=/etc/avtodiler/backup.env bash /var/www/avto-diler-backend/scripts/backup/db-backup.sh >> /var/log/avtodiler-backup.log 2>&1
+# Cron (har kuni 00:00): 0 0 * * * BACKUP_ENV_FILE=/etc/avtohisob/backup.env bash /var/www/avtohisob-backend/scripts/backup/db-backup.sh >> /var/log/avtohisob-backup.log 2>&1
 # Sinov (Telegram'ga yubormaydi, xabarlarni ekranga chiqaradi): DRY_RUN=1 bash db-backup.sh
 #
-# Sozlamalar BACKUP_ENV_FILE (standart: /etc/avtodiler/backup.env) faylidan o'qiladi —
+# Sozlamalar BACKUP_ENV_FILE (standart: /etc/avtohisob/backup.env) faylidan o'qiladi —
 # u repoda emas, serverda, 600 ruxsat bilan turadi. Namuna: scripts/backup/backup.env.example
 #
 # Har kuni ikki fayl yuboriladi (nomda faqat sana: backup_KUN_OY_YIL):
@@ -23,7 +23,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # ---------------------------------------------------------------------------
 # 0. Sozlamalarni yuklash
 # ---------------------------------------------------------------------------
-ENV_FILE="${BACKUP_ENV_FILE:-/etc/avtodiler/backup.env}"
+ENV_FILE="${BACKUP_ENV_FILE:-/etc/avtohisob/backup.env}"
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "XATO: sozlamalar fayli topilmadi: $ENV_FILE" >&2
   exit 1
@@ -46,11 +46,11 @@ if [[ "$DRY_RUN" != "1" ]]; then
   : "${TELEGRAM_CHAT_ID:?TELEGRAM_CHAT_ID backup.env da ko'rsatilmagan}"
 fi
 
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/avtodiler}"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/avtohisob}"
 RETENTION_COUNT="${RETENTION_COUNT:-5}"                   # lokalda nechta oxirgi nusxa saqlansin
 TELEGRAM_CHUNK_BYTES="${TELEGRAM_CHUNK_BYTES:-45000000}"  # ~45MB (Telegram limiti 50MB)
-LOCK_FILE="${LOCK_FILE:-/var/run/avtodiler-backup.lock}"
-LOG_FILE="${LOG_FILE:-/var/log/avtodiler-backup.log}"
+LOCK_FILE="${LOCK_FILE:-/var/run/avtohisob-backup.lock}"
+LOG_FILE="${LOG_FILE:-/var/log/avtohisob-backup.log}"
 REPORT_SCRIPT="${REPORT_SCRIPT:-${SCRIPT_DIR}/export-report.mjs}"
 NODE_BIN="${NODE_BIN:-node}"   # cron'ning PATH'ida node bo'lmasa, to'liq yo'lni bering (masalan nvm bilan o'rnatilgan bo'lsa)
 # Mijoz hisoboti (Excel) shu chatga boradi; berilmasa texnik zaxira bilan bir chatga.
@@ -130,7 +130,7 @@ on_error() {
     tail_log="$(tail -n 15 "$LOG_FILE" 2>/dev/null | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')"
   fi
   log "XATOLIK: skript $line_no-qatorda to'xtadi (exit=$exit_code)"
-  tg_send_message "⚠️ <b>AvtoDiler zaxira olishda xatolik yuz berdi!</b>${NL}Vaqt: $(date '+%d.%m.%Y %H:%M:%S')${NL}${NL}So'nggi loglar:${NL}<pre>${tail_log}</pre>" || true
+  tg_send_message "⚠️ <b>AvtoHisob zaxira olishda xatolik yuz berdi!</b>${NL}Vaqt: $(date '+%d.%m.%Y %H:%M:%S')${NL}${NL}So'nggi loglar:${NL}<pre>${tail_log}</pre>" || true
   exit "$exit_code"
 }
 trap 'on_error $LINENO' ERR
@@ -241,7 +241,7 @@ fi
 # ---------------------------------------------------------------------------
 # 6. Telegram'ga yuborish (texnik fayl 50MB limitidan oshsa — qismlarga bo'lib yuboriladi)
 # ---------------------------------------------------------------------------
-CAPTION="🗄 <b>AvtoDiler — kunlik zaxira</b>${NL}📅 Sana: ${DISPLAY_DATE}${NL}🔒 Ma'lumotlar xavfsizlik bilan to'liq ta'minlangan"
+CAPTION="🗄 <b>AvtoHisob — kunlik zaxira</b>${NL}📅 Sana: ${DISPLAY_DATE}${NL}🔒 Ma'lumotlar xavfsizlik bilan to'liq ta'minlangan"
 
 if [[ -n "$REPORT_FILE" ]]; then
   REPORT_SIZE_BYTES=$(stat -c%s "$REPORT_FILE" 2>/dev/null || stat -f%z "$REPORT_FILE")

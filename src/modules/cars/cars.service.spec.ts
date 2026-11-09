@@ -53,3 +53,49 @@ describe('CarsService.deleteCar', () => {
     );
   });
 });
+
+describe('CarsService xarajatlar (tannarx)', () => {
+  function expenseSetup() {
+    const created: any[] = [];
+    const prisma: any = {
+      car: { findFirst: vi.fn().mockResolvedValue(stockCar) },
+      carExpense: {
+        create: vi.fn(async ({ data }: any) => {
+          const row = { id: 'e-1', createdAt: new Date(), ...data };
+          created.push(row);
+          return row;
+        }),
+        findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn(),
+        delete: vi.fn(),
+        groupBy: vi.fn().mockResolvedValue([{ carId: 'car-1', _sum: { amount: 350n } }]),
+      },
+    };
+    return { service: new CarsService(prisma, {} as any), prisma, created };
+  }
+
+  it('xarajat qo‘shiladi va sana/summa to‘g‘ri qaytadi', async () => {
+    const { service, prisma } = expenseSetup();
+    const res = await service.addExpense('d-1', 'car-1', {
+      date: '2026-11-09',
+      title: ' Mashina olingan narxi ',
+      amount: 6000,
+    });
+    expect(prisma.carExpense.create).toHaveBeenCalled();
+    expect(res).toMatchObject({ car_id: 'car-1', date: '2026-11-09', title: 'Mashina olingan narxi', amount: 6000 });
+  });
+
+  it('mashinalar ro‘yxatida jami xarajat (total_expenses) bor', async () => {
+    const { service, prisma } = expenseSetup();
+    prisma.car.findMany = vi.fn().mockResolvedValue([{ ...stockCar, createdAt: new Date(), updatedAt: new Date(), price: 0n, year: 2023, sales: [] }]);
+    prisma.car.count = vi.fn().mockResolvedValue(1);
+    const res: any = await service.getCars('d-1', {} as any);
+    expect(res.data[0].total_expenses).toBe(350);
+  });
+
+  it('boshqa dilerlikning xarajatini o‘chirib bo‘lmaydi', async () => {
+    const { service, prisma } = expenseSetup();
+    prisma.carExpense.findFirst.mockResolvedValue(null);
+    await expect(service.deleteExpense('d-1', 'x')).rejects.toThrow();
+  });
+});

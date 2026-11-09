@@ -23,7 +23,7 @@ yarn-error.log*
 *firebase-adminsdk*.json
 firebase-service-account*.json
 service-account*.json
-avto-diler-firebase.json
+avtohisob-firebase.json
 *-*-*.json
 *.firebase.json
 firebase-*.json
@@ -52,8 +52,8 @@ Thumbs.db
 /storage/
 
 # SSH kalitlar — hech qachon repoga tushmasin
-avtodiler_ci
-avtodiler_ci.pub
+avtohisob_ci
+avtohisob_ci.pub
 *.pem
 id_*
 
