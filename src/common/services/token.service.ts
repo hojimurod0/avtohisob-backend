@@ -4,6 +4,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
+import { randomUUID } from 'node:crypto';
 import { AppConfigService } from '../../config/app-config.service.js';
 
 export interface TokenPayload {
@@ -47,9 +48,12 @@ export class TokenService {
       const expiresIn = this.configService.jwt
         .refreshTokenExpiresIn as JwtSignOptions['expiresIn'];
 
+      // jwtid: bir soniyada ikki marta kirilganda ham refresh token takrorlanmasin
+      // (bazada token_hash unikal — takror bo'lsa login 500 xato berardi).
       return await this.jwtService.signAsync(payload, {
         secret: this.configService.jwt.refreshTokenSecret,
         expiresIn,
+        jwtid: randomUUID(),
       });
     } catch (error: any) {
       throw new InternalServerErrorException(
