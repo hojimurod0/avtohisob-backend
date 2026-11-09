@@ -533,7 +533,6 @@ export class SalesService {
     });
 
     const tokens = devices.map((d) => d.token);
-    if (tokens.length === 0) return;
 
     const carModel = sale.car?.model || 'Mashina';
     const typeLabel =
@@ -544,16 +543,14 @@ export class SalesService {
     const title = 'Yangi sotuv';
     const body = `${carModel} — ${sale.buyerName}, ${typeLabel}`;
 
-    const invalidTokens = await this.firebase.sendMulticast(
-      tokens,
-      title,
-      body,
-      {
-        type: 'sale_created',
-        screen: 'contract',
-        sale_id: String(sale.id),
-      },
-    );
+    const invalidTokens: string[] =
+      tokens.length === 0
+        ? []
+        : await this.firebase.sendMulticast(tokens, title, body, {
+            type: 'sale_created',
+            screen: 'contract',
+            sale_id: String(sale.id),
+          });
 
     if (invalidTokens.length > 0) {
       await this.prisma.deviceToken.deleteMany({

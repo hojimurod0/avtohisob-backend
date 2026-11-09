@@ -342,7 +342,6 @@ export class PaymentsService {
     });
 
     const tokens = devices.map((d) => d.token);
-    if (tokens.length === 0) return;
 
     const todayStr = getTashkentToday();
     const todayDate = parseDateString(todayStr);
@@ -415,16 +414,13 @@ export class PaymentsService {
     const androidTag = `payment-${sale.id}-${todayStr}`;
     const collapseKey = `payment-${sale.id}`;
 
-    const invalidTokens = await this.firebase.sendMulticast(
-      tokens,
-      title,
-      body,
-      pushData,
-      {
-        androidTag,
-        collapseKey,
-      },
-    );
+    const invalidTokens: string[] =
+      tokens.length === 0
+        ? []
+        : await this.firebase.sendMulticast(tokens, title, body, pushData, {
+            androidTag,
+            collapseKey,
+          });
 
     if (invalidTokens.length > 0) {
       await this.prisma.deviceToken.deleteMany({
@@ -528,7 +524,6 @@ export class PaymentsService {
     });
 
     const tokens = owners.map((d) => d.token);
-    if (tokens.length === 0) return;
 
     const todayStr = getTashkentToday();
     const title = 'To‘lov bekor qilindi';
@@ -543,10 +538,11 @@ export class PaymentsService {
     const androidTag = `payment-${sale.id}-${todayStr}`;
     const collapseKey = `payment-${sale.id}`;
 
-    await this.firebase.sendMulticast(tokens, title, body, pushData, {
-      androidTag,
-      collapseKey,
-    });
+    if (tokens.length > 0)
+      await this.firebase.sendMulticast(tokens, title, body, pushData, {
+        androidTag,
+        collapseKey,
+      });
 
     await this.prisma.notification.create({
       data: {
