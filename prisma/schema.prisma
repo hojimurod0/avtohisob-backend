@@ -67,6 +67,7 @@ model Dealership {
   deviceTokens  DeviceToken[]
   cars          Car[]
   carExpenses   CarExpense[]
+  overheads     Overhead[]
   sales         Sale[]
   payments      Payment[]
   notifications Notification[]
@@ -270,4 +271,20 @@ model CarExpense {
   @@index([carId])
   @@index([dealershipId])
   @@map("car_expenses")
+}
+
+/// Umumiy (mashinaga bog'lanmagan) xarajat: ijara, xodimlar oyligi, reklama va h.k.
+model Overhead {
+  id           String   @id @default(uuid())
+  dealershipId String   @map("dealership_id")
+  date         DateTime @db.Date
+  category     String   @db.VarChar(60)
+  note         String   @default("") @db.VarChar(200)
+  amount       BigInt
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+
+  @@index([dealershipId, date])
+  @@map("overheads")
 }

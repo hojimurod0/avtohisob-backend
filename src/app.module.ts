@@ -18,6 +18,7 @@ import { PrismaModule } from './modules/prisma/prisma.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
+import { OverheadsModule } from './modules/overheads/overheads.module.js';
 import { SyncModule } from './modules/sync/sync.module.js';
 import { Module } from '@nestjs/common';
 
@@ -55,6 +56,7 @@ import { Module } from '@nestjs/common';
     ClientsModule,
     ReportsModule,
     SettingsModule,
+    OverheadsModule,
     DevicesModule,
     NotificationsModule,
     SyncModule,
