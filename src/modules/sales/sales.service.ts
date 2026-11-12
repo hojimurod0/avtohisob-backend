@@ -406,6 +406,16 @@ export class SalesService {
       });
 
       if (carUpdate.count === 0) {
+        const exists = await tx.car.findFirst({
+          where: { id: dto.car_id, dealershipId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!exists) {
+          throw new NotFoundException({
+            code: 'CAR_NOT_FOUND',
+            message: 'Mashina topilmadi',
+          });
+        }
         throw new ConflictException({
           code: 'CAR_ALREADY_SOLD',
           message: 'Bu mashina allaqachon sotilgan',
