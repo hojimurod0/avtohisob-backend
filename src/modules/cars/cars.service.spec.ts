@@ -10,14 +10,20 @@ const stockCar = {
   plate: '01A123BC',
 };
 
-function setup(salesCount: number, car: object | null = stockCar) {
+function setup(
+  salesCount: number,
+  car: object | null = stockCar,
+  gallery: { id: string }[] = [],
+) {
   const tx = {
     car: { update: vi.fn(), delete: vi.fn() },
+    carPhoto: { deleteMany: vi.fn() },
     auditLog: { create: vi.fn() },
   };
   const prisma: any = {
     car: { findFirst: vi.fn().mockResolvedValue(car) },
     sale: { count: vi.fn().mockResolvedValue(salesCount) },
+    carPhoto: { findMany: vi.fn().mockResolvedValue(gallery) },
     $transaction: vi.fn(async (cb: any) => cb(tx)),
   };
   const storage: any = { remove: vi.fn() };
@@ -44,6 +50,16 @@ describe('CarsService.deleteCar', () => {
     );
     expect(tx.car.delete).not.toHaveBeenCalled();
     expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('mashina o‘chirilganda uning rasmlari (fayllari) ham o‘chiriladi', async () => {
+    const { service, tx, storage } = setup(1, stockCar, [{ id: 'p1' }, { id: 'p2' }]);
+    await service.deleteCar('d-1', 'car-1');
+    expect(tx.carPhoto.deleteMany).toHaveBeenCalledWith({
+      where: { carId: 'car-1', dealershipId: 'd-1' },
+    });
+    expect(storage.remove).toHaveBeenCalledWith('d-1', 'car-photo-p1');
+    expect(storage.remove).toHaveBeenCalledWith('d-1', 'car-photo-p2');
   });
 
   it('sotilgan mashinani o‘chirib bo‘lmaydi', async () => {
@@ -97,5 +113,44 @@ describe('CarsService xarajatlar (tannarx)', () => {
     const { service, prisma } = expenseSetup();
     prisma.carExpense.findFirst.mockResolvedValue(null);
     await expect(service.deleteExpense('d-1', 'x')).rejects.toThrow();
+  });
+});
+
+describe('CarsService.getExpensesForCars (A6: bitta so‘rovda ko‘p mashina)', () => {
+  function bulkSetup() {
+    const row = (id: string, carId: string) => ({
+      id,
+      carId,
+      dealershipId: 'd-1',
+      date: new Date('2026-11-09T00:00:00Z'),
+      title: 'Ta’mir',
+      amount: 250n,
+      createdAt: new Date(),
+    });
+    const prisma: any = {
+      carExpense: { findMany: vi.fn().mockResolvedValue([row('e-1', 'car-1'), row('e-2', 'car-2')]) },
+    };
+    return { service: new CarsService(prisma, {} as any), prisma };
+  }
+
+  it('faqat shu diler va o‘chirilmagan mashinalar bo‘yicha, id lar takrorlanmaydi', async () => {
+    const { service, prisma } = bulkSetup();
+    const res: any[] = await service.getExpensesForCars('d-1', ' car-1, car-2,car-1,, ');
+    const where = prisma.carExpense.findMany.mock.calls[0][0].where;
+    expect(where).toEqual({
+      dealershipId: 'd-1',
+      carId: { in: ['car-1', 'car-2'] },
+      car: { dealershipId: 'd-1', deletedAt: null },
+    });
+    expect(res.map((e) => e.car_id)).toEqual(['car-1', 'car-2']);
+    expect(res[0]).toMatchObject({ amount: 250, date: '2026-11-09' });
+  });
+
+  it('bo‘sh yoki 200 dan ortiq id — 400', async () => {
+    const { service, prisma } = bulkSetup();
+    await expect(service.getExpensesForCars('d-1', ' , ')).rejects.toThrow('car_ids');
+    const many = Array.from({ length: 201 }, (_, i) => `c-${i}`).join(',');
+    await expect(service.getExpensesForCars('d-1', many)).rejects.toThrow('200');
+    expect(prisma.carExpense.findMany).not.toHaveBeenCalled();
   });
 });

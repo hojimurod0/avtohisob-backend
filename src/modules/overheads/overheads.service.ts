@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Overhead } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateOverheadDto } from './dto/create-overhead.dto.js';
 import {
@@ -10,7 +11,7 @@ import {
 export class OverheadsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private format(o: any) {
+  private format(o: Overhead) {
     return {
       id: o.id,
       date: formatDateString(o.date),

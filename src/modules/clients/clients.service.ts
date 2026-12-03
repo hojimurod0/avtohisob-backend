@@ -7,6 +7,17 @@ import {
   isDateDueToday,
 } from '../../common/helpers/tashkent-date.helper.js';
 import { formatOverdueItem } from '../../common/helpers/format.helper.js';
+import { loadSalesWithPaymentTotals } from '../../common/services/sale-summary.loader.js';
+
+type OverdueItem = ReturnType<typeof formatOverdueItem>;
+
+type DueTodayItem = {
+  sale_id: string;
+  buyer_name: string;
+  buyer_phone: string;
+  car: { model: string; plate: string };
+  amount: number;
+};
 
 @Injectable()
 export class ClientsService {
@@ -18,40 +29,25 @@ export class ClientsService {
   /**
    * 5.4. GET /clients
    * Mijozlar roʻyxati: oxirgi faollik boʻyicha tartiblangan
-   * Optimized single-query with no N+1 query overhead
+   * Sotuvlar (kerakli ustunlar) + to'lovlar yig'indisi — 2 ta parallel so'rov, N+1 yo'q.
    */
   async getClients(dealershipId: string) {
     const today = getTashkentToday();
 
-    const sales = await this.prisma.sale.findMany({
-      where: {
-        dealershipId,
-        status: { in: ['ACTIVE', 'CLOSED'] },
-      },
-      include: {
-        car: true,
-        schedules: { orderBy: { number: 'asc' } },
-        payments: {
-          where: { isVoided: false },
-          orderBy: { date: 'asc' },
-        },
-      },
-    });
+    // Har to'lov o'rniga SQL'da jamlangan yig'indi va oxirgi to'lov sanasi (P-1).
+    const sales = await loadSalesWithPaymentTotals(this.prisma, dealershipId, [
+      'ACTIVE',
+      'CLOSED',
+    ]);
 
-    const salesWithSummary = sales.map((sale) => {
+    const salesWithSummary = sales.map(({ sale, totals }) => {
       const summary = this.summaryService.calculateSaleSummary(
         sale,
-        sale.payments,
+        totals.payments,
         today,
       );
 
-      const lastPayment =
-        sale.payments.length > 0
-          ? sale.payments[sale.payments.length - 1]
-          : null;
-      const lastActivity = lastPayment
-        ? formatDateString(lastPayment.date)
-        : formatDateString(sale.saleDate);
+      const lastActivity = formatDateString(totals.lastDate ?? sale.saleDate);
 
       return {
         sale_id: sale.id,
@@ -80,28 +76,18 @@ export class ClientsService {
   async getDebtors(dealershipId: string) {
     const today = getTashkentToday();
 
-    const sales = await this.prisma.sale.findMany({
-      where: {
-        dealershipId,
-        status: 'ACTIVE',
-      },
-      include: {
-        car: true,
-        schedules: { orderBy: { number: 'asc' } },
-        payments: {
-          where: { isVoided: false },
-        },
-      },
-    });
+    const sales = await loadSalesWithPaymentTotals(this.prisma, dealershipId, [
+      'ACTIVE',
+    ]);
 
-    const overdueList: any[] = [];
-    const dueTodayList: any[] = [];
+    const overdueList: OverdueItem[] = [];
+    const dueTodayList: DueTodayItem[] = [];
     let overdueTotal = 0;
 
-    for (const sale of sales) {
+    for (const { sale, totals } of sales) {
       const summary = this.summaryService.calculateSaleSummary(
         sale,
-        sale.payments,
+        totals.payments,
         today,
       );
 

@@ -1,9 +1,9 @@
+import { OwnerOnly } from '../../common/decorators/staff-access.decorator.js';
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
-  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { ReportsService } from './reports.service.js';
@@ -15,6 +15,10 @@ import {
   OverdueReportItemDto,
   TodayPaymentItemDto,
 } from './dto/reports-response.dto.js';
+import {
+  ReportDateQueryDto,
+  ReportMonthQueryDto,
+} from './dto/report-query.dto.js';
 
 @ApiTags('Reports (kassa & hisobotlar)')
 @UseGuards(JwtAuthGuard)
@@ -23,49 +27,50 @@ import {
 export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
+  @OwnerOnly()
   @Get('cash')
   @ApiOperation({
     summary: 'Kassa sahifasining barcha maʼlumoti (bitta soʻrov bilan)',
     description:
       'Bugungi tushum, bu oy kutilayotgan toʻlovlar, kechikkan qarzlar va kelgusi oylar taqvimi.',
   })
-  @ApiQuery({ name: 'date', required: false, description: 'Sana (YYYY-MM-DD)' })
   @ApiOkResponse({
     type: CashReportResponseDto,
     description: 'Kassa hisoboti muvaffaqiyatli qaytarildi',
   })
   async getCashReport(
     @CurrentDealershipId() dealershipId: string,
-    @Query('date') date?: string,
+    @Query() query: ReportDateQueryDto,
   ) {
-    return this.reportsService.getCashReport(dealershipId, date);
+    return this.reportsService.getCashReport(
+      dealershipId,
+      query.date || undefined,
+    );
   }
 
+  @OwnerOnly()
   @Get('today-payments')
   @ApiOperation({
     summary: 'Bugun kimdan pul tushdi roʻyxati',
   })
-  @ApiQuery({ name: 'date', required: false, description: 'Sana (YYYY-MM-DD)' })
   @ApiOkResponse({
     type: [TodayPaymentItemDto],
     description: 'Bugungi toʻlovlar roʻyxati',
   })
   async getTodayPayments(
     @CurrentDealershipId() dealershipId: string,
-    @Query('date') date?: string,
+    @Query() query: ReportDateQueryDto,
   ) {
-    return this.reportsService.getTodayPayments(dealershipId, date);
+    return this.reportsService.getTodayPayments(
+      dealershipId,
+      query.date || undefined,
+    );
   }
 
+  @OwnerOnly()
   @Get('month')
   @ApiOperation({
     summary: 'Oy boʻyicha kim qancha toʻlashi kerak',
-  })
-  @ApiQuery({ name: 'month', required: false, description: 'Oy (YYYY-MM)' })
-  @ApiQuery({
-    name: 'mode',
-    required: false,
-    description: 'plan (barchasi) yoki left (faqat qolganlar)',
   })
   @ApiOkResponse({
     type: [MonthReportItemDto],
@@ -73,10 +78,13 @@ export class ReportsController {
   })
   async getMonthReport(
     @CurrentDealershipId() dealershipId: string,
-    @Query('month') month?: string,
-    @Query('mode') mode?: 'plan' | 'left',
+    @Query() query: ReportMonthQueryDto,
   ) {
-    return this.reportsService.getMonthReport(dealershipId, month, mode);
+    return this.reportsService.getMonthReport(
+      dealershipId,
+      query.month,
+      query.mode,
+    );
   }
 
   @Get('overdue')
@@ -85,7 +93,8 @@ export class ReportsController {
   })
   @ApiOkResponse({
     type: [OverdueReportItemDto],
-    description: 'Kechikkan toʻlovlar roʻyxati (kunlar boʻyicha kamayish tartibida)',
+    description:
+      'Kechikkan toʻlovlar roʻyxati (kunlar boʻyicha kamayish tartibida)',
   })
   async getOverdueReport(@CurrentDealershipId() dealershipId: string) {
     return this.reportsService.getOverdueReport(dealershipId);

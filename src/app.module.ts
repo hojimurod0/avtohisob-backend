@@ -6,6 +6,7 @@ import { CustomThrottlerGuard } from './common/guards/custom-throttler.guard.js'
 import { CommonModule } from './common/common.module.js';
 import { AppConfigService } from './config/app-config.service.js';
 import { ConfigModule } from './config/config.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CarsModule } from './modules/cars/cars.module.js';
 import { ClientsModule } from './modules/clients/clients.module.js';
@@ -19,7 +20,8 @@ import { ReportsModule } from './modules/reports/reports.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { OverheadsModule } from './modules/overheads/overheads.module.js';
-import { SyncModule } from './modules/sync/sync.module.js';
+import { StaffModule } from './modules/staff/staff.module.js';
+import { PublicLinksModule } from './modules/public-links/public-links.module.js';
 import { Module } from '@nestjs/common';
 
 @Module({
@@ -59,7 +61,9 @@ import { Module } from '@nestjs/common';
     OverheadsModule,
     DevicesModule,
     NotificationsModule,
-    SyncModule,
+    AdminModule,
+    StaffModule,
+    PublicLinksModule,
   ],
   controllers: [],
   providers: [

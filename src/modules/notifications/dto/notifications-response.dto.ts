@@ -8,7 +8,10 @@ export class NotificationItemDto {
   @ApiProperty({ example: 'uuid', description: 'Dilerlik ID si' })
   dealership_id!: string;
 
-  @ApiProperty({ example: 'overdue', enum: ['overdue', 'due_today', 'payment', 'general'] })
+  @ApiProperty({
+    example: 'overdue',
+    enum: ['overdue', 'due_today', 'payment', 'general'],
+  })
   type!: string;
 
   @ApiProperty({ example: 'Kechikkan to‘lov' })
@@ -35,14 +38,25 @@ export class NotificationItemDto {
   @ApiPropertyOptional({ example: '2026-10-18T09:00:00.000Z' })
   sent_at?: Date;
 
-  @ApiPropertyOptional({ example: { type: 'overdue', sale_id: 'uuid', notification_id: 'uuid' } })
+  @ApiPropertyOptional({
+    example: { type: 'overdue', sale_id: 'uuid', notification_id: 'uuid' },
+  })
   data?: any;
+}
+
+export class NotificationsMetaDto extends PaginationMetaDto {
+  @ApiProperty({
+    example: 52,
+    description:
+      'Dilerning barcha oʻqilmagan bildirishnomalari soni (faqat shu sahifa emas)',
+  })
+  unread_count!: number;
 }
 
 export class PaginatedNotificationsResponseDto {
   @ApiProperty({ type: [NotificationItemDto] })
   data!: NotificationItemDto[];
 
-  @ApiProperty({ type: PaginationMetaDto })
-  meta!: PaginationMetaDto;
+  @ApiProperty({ type: NotificationsMetaDto })
+  meta!: NotificationsMetaDto;
 }

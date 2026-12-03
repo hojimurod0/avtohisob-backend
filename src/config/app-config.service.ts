@@ -37,6 +37,9 @@ export class AppConfigService {
 
     // 1. Server Configuration
     const port = this.getNumber('PORT', 4000);
+    // Production'da standart faqat 127.0.0.1 (nginx orqali, S-4); lokalda barcha interfeyslar
+    // (veb proksi `localhost` → ::1, telefon LAN orqali ulanadi).
+    const host = process.env.HOST?.trim() || (isProd ? '127.0.0.1' : '0.0.0.0');
     const rawAllowedOrigins = process.env.ALLOWED_ORIGINS?.trim();
 
     const allowedOrigins =
@@ -54,6 +57,7 @@ export class AppConfigService {
 
     this._server = {
       port,
+      host,
       nodeEnv,
       isDev,
       isProd,
@@ -66,8 +70,34 @@ export class AppConfigService {
       process.env.DATABASE_URL?.trim() ||
       'postgresql://postgres:postgres@localhost:5432/avto_hisob_db?schema=public';
 
+    // Ulanish puli: Prisma 7 + pg adapter URL'dagi `connection_limit` ni o'qimaydi, shuning uchun
+    // DB_POOL_MAX (yoki URL'dagi connection_limit) shu yerda pg Pool `max` ga beriladi.
+    // 2 GB RAM serverda (Postgres ham shu serverda, PM2 bitta jarayon) 10 ta ulanish yetarli.
+    let urlPoolLimit: number | undefined;
+    try {
+      const raw = new URL(dbUrl).searchParams.get('connection_limit');
+      urlPoolLimit = raw ? Number(raw) : undefined;
+    } catch {
+      urlPoolLimit = undefined;
+    }
+    const poolMax = Math.max(
+      1,
+      Math.min(
+        100,
+        this.getNumber(
+          'DB_POOL_MAX',
+          urlPoolLimit && urlPoolLimit > 0 ? urlPoolLimit : 10,
+        ),
+      ),
+    );
+
     this._database = {
       url: dbUrl,
+      poolMax,
+      statementTimeoutMs: Math.max(
+        0,
+        this.getNumber('DB_STATEMENT_TIMEOUT_MS', 30000),
+      ),
     };
 
     // 3. JWT Configuration

@@ -1,4 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsCalendarDate } from '../../../common/decorators/calendar-date.decorator.js';
 import { IsOptional, IsString } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto.js';
 
@@ -9,6 +10,7 @@ export class GetPaymentsDto extends PaginationQueryDto {
   })
   @IsOptional()
   @IsString()
+  @IsCalendarDate({ allowEmpty: true })
   from?: string;
 
   @ApiPropertyOptional({
@@ -17,5 +19,6 @@ export class GetPaymentsDto extends PaginationQueryDto {
   })
   @IsOptional()
   @IsString()
+  @IsCalendarDate({ allowEmpty: true })
   to?: string;
 }

@@ -12,6 +12,8 @@ export interface TokenPayload {
   phone: string;
   role: string;
   dealership_id: string;
+  /** Parol versiyasi: parol oxirgi almashgan payt (ms), almashmagan bo'lsa 0. Eski sessiyalarni aniq yopish uchun. */
+  pv?: number;
 }
 
 export interface AuthTokens {

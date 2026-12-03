@@ -4,10 +4,11 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import * as fs from 'fs';
-import { join, resolve } from 'path';
+import { access, mkdir, unlink, writeFile } from 'fs/promises';
+import { join } from 'path';
 import type { Response } from 'express';
 import { detectImageMime } from '../helpers/format.helper.js';
+import { privateUploadDir } from '../helpers/upload-paths.helper.js';
 
 export type PassportSide = 'front' | 'back';
 
@@ -41,12 +42,12 @@ export class PassportStorageService {
 
   /** UPLOAD_DIR nisbiy bo'lsa ham absolute yo'lga aylantiriladi — `res.sendFile` faqat absolute yo'l qabul qiladi. */
   private get baseDir(): string {
-    return resolve(process.env.UPLOAD_DIR || join('storage', 'passports'));
+    return privateUploadDir();
   }
 
-  private dirOf(dealershipId: string): string {
+  private async dirOf(dealershipId: string): Promise<string> {
     const dir = join(this.baseDir, dealershipId);
-    fs.mkdirSync(dir, { recursive: true });
+    await mkdir(dir, { recursive: true });
     return dir;
   }
 
@@ -54,15 +55,28 @@ export class PassportStorageService {
     return side === 'back' ? `${key}_back.` : `${key}.`;
   }
 
-  private findFile(
+  /**
+   * Rasm faylini topadi: faqat 3 ta aniq nom (jpg/png/webp) tekshiriladi. Avval papka butunlay o'qilardi
+   * (readdirSync) — minglab rasmli dilerda har so'rov event loop'ni to'xtatib qo'yardi. Papka yaratilmaydi.
+   * P-8: barcha disk amallari asinxron (`fs/promises`) — 8 MB yozish/o'chirish boshqa so'rovlarni to'xtatmaydi.
+   */
+  private async findFile(
     dealershipId: string,
     key: string,
     side: PassportSide,
-  ): string | null {
-    const dir = this.dirOf(dealershipId);
+  ): Promise<string | null> {
+    const dir = join(this.baseDir, dealershipId);
     const prefix = this.prefixOf(key, side);
-    const name = fs.readdirSync(dir).find((f) => f.startsWith(prefix));
-    return name ? join(dir, name) : null;
+    for (const ext of Object.values(EXT_BY_MIME)) {
+      const file = join(dir, `${prefix}${ext}`);
+      try {
+        await access(file);
+        return file;
+      } catch {
+        // yo'q — keyingi kengaytma
+      }
+    }
+    return null;
   }
 
   /** Fayl turini klient yuborgan MIME ga emas, birinchi baytlarga qarab tekshiradi. */
@@ -78,30 +92,31 @@ export class PassportStorageService {
   }
 
   /** Eski rasmni o'chirib, yangisini yozadi. Avval `assertValidImage` chaqirilgan bo'lishi kerak. */
-  save(
+  async save(
     dealershipId: string,
     key: string,
     side: PassportSide,
     file: UploadedImage,
-  ): void {
+  ): Promise<void> {
     const ext = EXT_BY_MIME[this.assertValidImage(file)];
-    this.remove(dealershipId, key, side);
-    fs.writeFileSync(
-      join(this.dirOf(dealershipId), `${this.prefixOf(key, side)}${ext}`),
+    await this.remove(dealershipId, key, side);
+    await writeFile(
+      join(await this.dirOf(dealershipId), `${this.prefixOf(key, side)}${ext}`),
       file.buffer,
     );
   }
 
-  remove(
+  /** Xatoni tashlamaydi (faqat log) — fayl o'chmasa ham asosiy amal davom etadi. */
+  async remove(
     dealershipId: string,
     key: string,
     side: PassportSide | 'both' = 'both',
-  ): void {
+  ): Promise<void> {
     const sides: PassportSide[] = side === 'both' ? ['front', 'back'] : [side];
     try {
       for (const s of sides) {
-        const file = this.findFile(dealershipId, key, s);
-        if (file) fs.unlinkSync(file);
+        const file = await this.findFile(dealershipId, key, s);
+        if (file) await unlink(file);
       }
     } catch (err: any) {
       this.logger.warn(`Pasport rasmini o'chirib bo'lmadi: ${err.message}`);
@@ -109,13 +124,13 @@ export class PassportStorageService {
   }
 
   /** Rasmni javob sifatida yuboradi; topilmasa 404. */
-  send(
+  async send(
     dealershipId: string,
     key: string,
     side: PassportSide,
     res: Response,
-  ): void {
-    const file = this.findFile(dealershipId, key, side);
+  ): Promise<void> {
+    const file = await this.findFile(dealershipId, key, side);
     if (!file) {
       throw new NotFoundException({
         code: 'PASSPORT_PHOTO_NOT_FOUND',
@@ -125,6 +140,10 @@ export class PassportStorageService {
 
     const ext = file.slice(file.lastIndexOf('.') + 1).toLowerCase();
     res.setHeader('Content-Type', MIME_BY_EXT[ext] ?? 'image/jpeg');
+    // X-2: faqat sarlavha baytlari tekshiriladi (polyglot fayl bo'lishi mumkin) — brauzer turini taxmin
+    // qilmasin va fayl to'g'ridan-to'g'ri ochilsa ham skript ishlamasin. helmet'ga tayanmasdan shu yerda.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     // Rasm qayta yuklanganda eskisi keshdan ko'rinib qolmasin (ETag orqali 304 baribir ishlaydi).
     res.setHeader('Cache-Control', 'private, no-cache');
     res.sendFile(file);

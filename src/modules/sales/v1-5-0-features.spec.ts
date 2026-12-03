@@ -276,7 +276,7 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
       expect(mockFirebase.sendMulticast).toHaveBeenCalledWith(
         ['device-token-1'],
         expect.stringContaining('Qisman toʻlov qabul qilindi'),
-        expect.stringContaining('qoldiq: 3 000 $'),
+        expect.stringContaining('qoldiq: $3 000'),
         expect.objectContaining({
           type: 'partial_payment',
           is_partial: 'true',
@@ -306,6 +306,8 @@ describe('Ilova v1.5.0 Yangi Xususiyatlari Testlari', () => {
           findUnique: vi.fn(),
           update: vi.fn(),
         },
+        // Telefon egalarda topilmasa xodimlar orasidan qidiriladi (v2).
+        staff: { findUnique: vi.fn().mockResolvedValue(null) },
       };
       mockTokenService = {
         generateTokens: vi.fn(),

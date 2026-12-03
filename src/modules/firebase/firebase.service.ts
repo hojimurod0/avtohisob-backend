@@ -121,7 +121,7 @@ export class FirebaseService implements OnModuleInit {
       });
 
       this.logger.log(
-        `[FCM Send Success] messageId: ${messageId} to token: ${token.substring(0, 15)}...`,
+        `[FCM Send Success] messageId: ${messageId}`,
       );
 
       return { success: true, messageId };

@@ -34,14 +34,16 @@ export function formatNumber(amount: number | bigint): string {
 }
 
 /**
- * Formats money with space separators and "so'm" suffix (e.g. 15000000 -> "15 000 000 so'm")
+ * Summa: dollar belgisi oldinda, minglar bo'sh joy bilan — ilovalardagi ko'rinish bilan bir xil
+ * (4550 → "$4 550", -120 → "-$120").
  */
 export function formatMoney(amount: number | bigint): string {
-  const parts = Number(amount)
+  const n = Number(amount);
+  const parts = Math.abs(n)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
-  return `${parts} $`;
+  return `${n < 0 ? '-' : ''}$${parts}`;
 }
 
 /**
@@ -179,7 +181,19 @@ export interface RawPayment {
   isVoided?: boolean;
   voidReason?: string | null;
   voidedAt?: Date | string | null;
+  createdByUserId?: string | null;
+  createdByName?: string | null;
   createdAt: Date | string;
+}
+
+/** Kim kiritgani: `{ id, name }` yoki (eski yozuvlarda) `null`. */
+export function formatCreatedBy(row: {
+  createdByUserId?: string | null;
+  createdByName?: string | null;
+}) {
+  return row.createdByUserId
+    ? { id: row.createdByUserId, name: row.createdByName ?? '' }
+    : null;
 }
 
 /**
@@ -204,6 +218,7 @@ export function formatPaymentItem(p: RawPayment) {
     is_voided: Boolean(p.isVoided),
     void_reason: p.voidReason ?? null,
     voided_at: p.voidedAt ?? null,
+    created_by: formatCreatedBy(p),
     created_at: p.createdAt,
   };
 }
@@ -213,7 +228,6 @@ export interface OverdueSaleSource {
   buyerName: string;
   buyerPhone: string;
   car: { model: string; plate: string };
-
 }
 
 /**
@@ -234,7 +248,6 @@ export function formatOverdueItem(
     },
     amount,
     overdue_days: overdueDays,
-
   };
 }
 

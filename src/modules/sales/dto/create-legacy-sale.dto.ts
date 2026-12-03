@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsCalendarDate } from '../../../common/decorators/calendar-date.decorator.js';
 import {
   IsArray,
   IsBoolean,
@@ -14,6 +15,10 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { IsMoney } from '../../../common/decorators/money.decorator.js';
+import {
+  IsCarColor,
+  IsCarMileage,
+} from '../../cars/dto/car-details.decorators.js';
 
 const PHONE_RE = /^(\+998\d{9})?$/;
 const PHONE_MESSAGE =
@@ -78,6 +83,12 @@ export class LegacyCarDto {
   @IsString()
   @MaxLength(14, { message: 'JShShIR 14 belgidan oshmasligi kerak' })
   seller_pinfl?: string;
+
+  @IsCarColor()
+  color?: string;
+
+  @IsCarMileage()
+  mileage?: number | null;
 }
 
 export class LegacySaleDetailsDto {
@@ -103,6 +114,7 @@ export class LegacySaleDetailsDto {
   @IsNotEmpty({ message: 'Sotuv sanasi kiritilishi shart' })
   @IsString()
   @Matches(DATE_RE, { message: DATE_MESSAGE })
+  @IsCalendarDate()
   sale_date!: string;
 
   @ApiProperty({ example: 15000, description: 'Sotish narxi ($)' })
@@ -130,6 +142,7 @@ export class LegacySaleDetailsDto {
   @IsOptional()
   @IsString()
   @Matches(DATE_RE, { message: DATE_MESSAGE })
+  @IsCalendarDate({ allowEmpty: true })
   first_due_date?: string;
 
   @ApiPropertyOptional({ example: '', description: 'Izoh' })
@@ -156,6 +169,7 @@ export class LegacyScheduleRowDto {
   @IsNotEmpty({ message: 'To‘lov sanasi kiritilishi shart' })
   @IsString()
   @Matches(DATE_RE, { message: DATE_MESSAGE })
+  @IsCalendarDate()
   due_date!: string;
 
   @ApiPropertyOptional({

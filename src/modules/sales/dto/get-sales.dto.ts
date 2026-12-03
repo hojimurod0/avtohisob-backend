@@ -1,6 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
-import { PaginationQueryDto } from '../../../common/dto/pagination.dto.js';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  MAX_SEARCH_LENGTH,
+  PaginationQueryDto,
+} from '../../../common/dto/pagination.dto.js';
 
 export class GetSalesDto extends PaginationQueryDto {
   @ApiPropertyOptional({
@@ -18,6 +21,9 @@ export class GetSalesDto extends PaginationQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(MAX_SEARCH_LENGTH, {
+    message: `Qidiruv matni koʻpi bilan ${MAX_SEARCH_LENGTH} belgi boʻlishi kerak`,
+  })
   q?: string;
 
   @ApiPropertyOptional({

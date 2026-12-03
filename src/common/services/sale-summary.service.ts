@@ -6,75 +6,37 @@ import {
   getTashkentToday,
   isDateOverdue,
 } from '../helpers/tashkent-date.helper.js';
+import type {
+  CustomScheduleItem,
+  InstallmentPlanCalculation,
+  MinimalPaymentInput,
+  MinimalSaleInput,
+  PaymentAllocationItem,
+  SaleSummary,
+  ScheduleItem,
+} from './sale-summary.types.js';
+import {
+  downPaymentShortfall,
+  pickCustomSchedules,
+  readActualDownPayment,
+  sumActivePayments,
+} from './sale-summary.calc.js';
 
-export interface InstallmentPlanCalculation {
-  remainder: number;
-  financed: number;
-  monthlyPayment: number;
-  lastPayment: number;
-  total: number;
-}
+// Turlar alohida faylda; boshqa modullar ularni shu yerdan import qiladi.
+export type {
+  CustomScheduleItem,
+  InstallmentPlanCalculation,
+  MinimalPaymentInput,
+  MinimalSaleInput,
+  PaymentAllocationItem,
+  SaleSummary,
+  ScheduleItem,
+} from './sale-summary.types.js';
 
-export interface ScheduleItem {
-  number: number;
-  due_date: string;
-  amount: number;
-  covered: number;
-  left: number;
-  state: 'paid' | 'partial' | 'overdue' | 'upcoming';
-}
-
-export interface SaleSummary {
-  total: number;
-  paid: number;
-  remaining: number;
-  overdue_amount: number;
-  overdue_days: number;
-  paid_months: number;
-  is_closed: boolean;
-  is_overdue: boolean;
-  progress: number;
-  next: ScheduleItem | null;
-  schedule: ScheduleItem[];
-}
-
-export interface PaymentAllocationItem {
-  label: string;
-  amount: number;
-  is_overdue: boolean;
-  is_fully_covered: boolean;
-}
-
-export interface CustomScheduleItem {
-  number?: number;
-  due_date?: string | Date;
-  dueDate?: string | Date;
-  amount: number | bigint;
-}
-
-export interface MinimalSaleInput {
-  type: string;
-  saleDate: Date | string;
-  price: number | bigint;
-  downPayment: number | bigint;
-  actualDownPayment?: number | bigint | null;
-  months: number;
-  firstDueDate?: Date | string | null;
-  monthlyPayment?: number | bigint;
-  lastPayment?: number | bigint;
-  financed?: number | bigint;
-  schedules?: CustomScheduleItem[] | null;
-  schedule?: CustomScheduleItem[] | null;
-}
-
-export interface MinimalPaymentInput {
-  amount: number | bigint;
-  kind: string;
-  contractAmount?: number | bigint | null;
-  isVoided?: boolean;
-  date?: Date | string;
-}
-
+/**
+ * Shartnoma hisob-kitobi: nasiya rejasi, to'lov jadvali, qarz/kechikish va yangi to'lov taqsimoti.
+ * Turlar `sale-summary.types`, sof yordamchi hisoblar `sale-summary.calc` faylida.
+ */
 @Injectable()
 export class SaleSummaryService {
   /**
@@ -168,20 +130,10 @@ export class SaleSummaryService {
 
     const price = Number(sale.price);
     const downPayment = Number(sale.downPayment);
-    const actualDownPayment =
-      sale.actualDownPayment !== null && sale.actualDownPayment !== undefined
-        ? Number(sale.actualDownPayment)
-        : null;
+    const actualDownPayment = readActualDownPayment(sale);
     const months = Number(sale.months || 0);
 
-    const customSchedules =
-      Array.isArray((sale as any).schedules) &&
-      (sale as any).schedules.length > 0
-        ? (sale as any).schedules
-        : Array.isArray((sale as any).schedule) &&
-            (sale as any).schedule.length > 0
-          ? (sale as any).schedule
-          : null;
+    const customSchedules = pickCustomSchedules(sale);
 
     let financed = 0;
     let monthlyPayment = 0;
@@ -193,7 +145,7 @@ export class SaleSummaryService {
       if (customSchedules) {
         effectiveMonths = customSchedules.length;
         financed = customSchedules.reduce(
-          (sum: number, it: any) => sum + Number(it.amount),
+          (sum, it) => sum + Number(it.amount),
           0,
         );
         monthlyPayment = Number(customSchedules[0].amount);
@@ -214,25 +166,7 @@ export class SaleSummaryService {
       }
     }
 
-    // Filter active (non-voided) payments
-    const activePayments = payments.filter((p) => !p.isVoided);
-
-    let downPaid = 0;
-    let installmentPaid = 0;
-    let cashPaid = 0;
-
-    for (const p of activePayments) {
-      const amt = Number(p.contractAmount ?? p.amount);
-      const kind = String(p.kind).toLowerCase();
-
-      if (kind === 'down') {
-        downPaid += amt;
-      } else if (kind === 'installment') {
-        installmentPaid += amt;
-      } else if (kind === 'cash') {
-        cashPaid += amt;
-      }
-    }
+    const { downPaid, installmentPaid, cashPaid } = sumActivePayments(payments);
 
     const paid = downPaid + installmentPaid + cashPaid;
     const remaining = Math.max(0, total - paid);
@@ -242,21 +176,15 @@ export class SaleSummaryService {
 
     const saleDateStr = formatDateString(sale.saleDate);
 
-    // Shortfall calculation
-    const shortfall =
-      isPlan && actualDownPayment !== null
-        ? Math.max(0, downPayment - actualDownPayment)
-        : 0;
-
-    const extraDownPaid =
-      actualDownPayment !== null
-        ? Math.max(0, downPaid - actualDownPayment)
-        : 0;
-
-    const leftShortfall = Math.max(0, shortfall - extraDownPaid);
-    const fromInstallment = Math.min(installmentPaid, leftShortfall);
+    // Boshlang'ich to'lov kamomadi oylik to'lovlardan oldin yopiladi.
+    const { fromInstallment, unpaidShortfall } = downPaymentShortfall(
+      isPlan,
+      downPayment,
+      actualDownPayment,
+      downPaid,
+      installmentPaid,
+    );
     let credit = installmentPaid - fromInstallment;
-    const unpaidShortfall = leftShortfall - fromInstallment;
 
     if (unpaidShortfall > 0 && today > saleDateStr) {
       overdueAmount += unpaidShortfall;
@@ -266,7 +194,7 @@ export class SaleSummaryService {
     const schedule: ScheduleItem[] = [];
     const dueDates = isPlan
       ? customSchedules
-        ? customSchedules.map((it: any) =>
+        ? customSchedules.map((it) =>
             formatDateString(it.dueDate || it.due_date),
           )
         : this.buildScheduleDates(
@@ -366,27 +294,17 @@ export class SaleSummaryService {
     // 1. Check if there is an unpaid down payment shortfall
     const isPlan = String(sale.type).toLowerCase() === 'plan';
     const downPayment = Number(sale.downPayment);
-    const actualDownPayment =
-      sale.actualDownPayment !== null && sale.actualDownPayment !== undefined
-        ? Number(sale.actualDownPayment)
-        : null;
+    const actualDownPayment = readActualDownPayment(sale);
 
     if (isPlan && actualDownPayment !== null) {
-      const activePayments = payments.filter((p) => !p.isVoided);
-      let downPaid = 0;
-      let installmentPaid = 0;
-      for (const p of activePayments) {
-        const amt = Number(p.contractAmount ?? p.amount);
-        if (String(p.kind).toLowerCase() === 'down') downPaid += amt;
-        if (String(p.kind).toLowerCase() === 'installment')
-          installmentPaid += amt;
-      }
-
-      const shortfall = Math.max(0, downPayment - actualDownPayment);
-      const extraDownPaid = Math.max(0, downPaid - actualDownPayment);
-      const leftShortfall = Math.max(0, shortfall - extraDownPaid);
-      const fromInstallment = Math.min(installmentPaid, leftShortfall);
-      const unpaidShortfall = leftShortfall - fromInstallment;
+      const { downPaid, installmentPaid } = sumActivePayments(payments);
+      const { unpaidShortfall } = downPaymentShortfall(
+        isPlan,
+        downPayment,
+        actualDownPayment,
+        downPaid,
+        installmentPaid,
+      );
 
       if (unpaidShortfall > 0 && amountToAllocate > 0) {
         const allocated = Math.min(amountToAllocate, unpaidShortfall);

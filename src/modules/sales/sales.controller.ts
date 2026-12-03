@@ -1,3 +1,6 @@
+import type { Actor } from '../../common/helpers/staff-access.helper.js';
+import { CurrentActor } from '../../common/decorators/staff-access.decorator.js';
+import { OwnerOnly } from '../../common/decorators/staff-access.decorator.js';
 import {
   Body,
   Controller,
@@ -24,6 +27,7 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import type { UploadedImage } from '../../common/services/passport-storage.service.js';
 import { SalesService } from './sales.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
 import { CreateLegacySaleDto } from './dto/create-legacy-sale.dto.js';
@@ -73,6 +77,7 @@ export class SalesController {
     return this.salesService.previewSale(dto);
   }
 
+  @OwnerOnly()
   @Post('legacy')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -96,8 +101,9 @@ export class SalesController {
   async createSale(
     @CurrentDealershipId() dealershipId: string,
     @Body() dto: CreateSaleDto,
+    @CurrentActor() actor?: Actor,
   ) {
-    return this.salesService.createSale(dealershipId, dto);
+    return this.salesService.createSale(dealershipId, dto, actor);
   }
 
   @Get(':id')
@@ -112,6 +118,7 @@ export class SalesController {
   }
 
   @Roles('owner')
+  @OwnerOnly()
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -175,7 +182,7 @@ export class SalesController {
   async uploadPassportPhoto(
     @CurrentDealershipId() dealershipId: string,
     @Param('id') id: string,
-    @UploadedFile() file?: any,
+    @UploadedFile() file?: UploadedImage,
   ) {
     return this.salesService.uploadPassportPhoto(
       dealershipId,
@@ -225,7 +232,7 @@ export class SalesController {
   async uploadPassportPhotoBack(
     @CurrentDealershipId() dealershipId: string,
     @Param('id') id: string,
-    @UploadedFile() file?: any,
+    @UploadedFile() file?: UploadedImage,
   ) {
     return this.salesService.uploadPassportPhoto(
       dealershipId,

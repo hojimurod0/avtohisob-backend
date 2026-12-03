@@ -9,7 +9,12 @@ export class DevicesService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async registerDevice(dealershipId: string, dto: RegisterDeviceDto) {
+  /** `staffId` — xodim qurilmasi (auth'dan), null — salon egasi (S-9). */
+  async registerDevice(
+    dealershipId: string,
+    dto: RegisterDeviceDto,
+    staffId: string | null = null,
+  ) {
     const platform =
       dto.platform === 'ios' ? DevicePlatform.IOS : DevicePlatform.ANDROID;
 
@@ -17,12 +22,14 @@ export class DevicesService {
       where: { token: dto.token },
       update: {
         dealershipId,
+        staffId,
         platform,
         appVersion: dto.app_version || null,
         lastSeenAt: new Date(),
       },
       create: {
         dealershipId,
+        staffId,
         token: dto.token,
         platform,
         appVersion: dto.app_version || null,
@@ -58,8 +65,13 @@ export class DevicesService {
     return tokens.map((t) => t.token);
   }
 
+  /** Faqat salon egasining qurilmalari (S-9: xodim qurilmalari — `staff_id` bor — kirmaydi). */
   async getOwnerTokens(dealershipId: string): Promise<string[]> {
-    return this.getDealershipTokens(dealershipId);
+    const tokens = await this.prisma.deviceToken.findMany({
+      where: { dealershipId, staffId: null },
+      select: { token: true },
+    });
+    return tokens.map((t) => t.token);
   }
 
   async removeInvalidTokens(tokens: string[]) {

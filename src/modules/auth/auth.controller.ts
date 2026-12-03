@@ -6,8 +6,10 @@ import {
   HttpStatus,
   Post,
   Put,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -22,6 +24,8 @@ import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { CurrentUser } from '../../common/decorators/staff-access.decorator.js';
+import type { AuthUser } from '../../common/helpers/staff-access.helper.js';
 import { Throttle } from '@nestjs/throttler';
 
 @ApiTags('Auth (autentifikatsiya)')
@@ -56,10 +60,16 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Telefon yoki parol notoʻgʻri' })
   @ApiResponse({
     status: 429,
-    description: '5 ta xato urinishdan soʻng 15 daqiqa blok',
+    description:
+      'Telefon+IP: 5 xato → 15 daqiqa; IP: 20 xato → 15 daqiqa; telefon: 15 xato → 15 daqiqa',
   })
-  async login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  @ApiResponse({
+    status: 403,
+    description: 'DEALERSHIP_BLOCKED yoki SUBSCRIPTION_EXPIRED',
+  })
+  async login(@Body() dto: LoginDto, @Req() req: Request) {
+    // `trust proxy` bilan req.ip — nginx bergan haqiqiy mijoz IP'si.
+    return this.authService.login(dto, req.ip || 'unknown');
   }
 
   @Public()
@@ -80,8 +90,11 @@ export class AuthController {
   @ApiOperation({
     summary: 'Joriy diler maʼlumotlari',
   })
-  async getMe(@CurrentDealershipId() dealershipId: string) {
-    return this.authService.getMe(dealershipId);
+  async getMe(
+    @CurrentDealershipId() dealershipId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.authService.getMe(dealershipId, user);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -109,7 +122,8 @@ export class AuthController {
   async changePassword(
     @CurrentDealershipId() dealershipId: string,
     @Body() dto: ChangePasswordDto,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.authService.changePassword(dealershipId, dto);
+    return this.authService.changePassword(dealershipId, dto, user);
   }
 }

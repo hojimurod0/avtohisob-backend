@@ -8,6 +8,6 @@ export default defineConfig({
     globals: true,
     root: './',
     // e2e (test/*.e2e-spec.ts) haqiqiy bazani talab qiladi — `pnpm test:e2e` bilan alohida (vitest.e2e.config.ts).
-    include: ['src/**/*.spec.ts'],
+    include: ['src/**/*.spec.ts', 'scripts/**/*.spec.mjs'],
   },
 });

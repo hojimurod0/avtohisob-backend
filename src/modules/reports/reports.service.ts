@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SaleSummaryService } from '../../common/services/sale-summary.service.js';
+import { loadSalesWithPaymentTotals } from '../../common/services/sale-summary.loader.js';
 import {
   getMonthBounds,
   getTashkentToday,
@@ -10,6 +11,17 @@ import {
   formatOverdueItem,
   getUzbekMonthName,
 } from '../../common/helpers/format.helper.js';
+
+/** Oy hisobotidagi bitta qator: shu oyga tushgan to'lov. */
+type MonthReportRow = {
+  sale_id: string;
+  buyer_name: string;
+  car: { model: string; plate: string };
+  due_date: string;
+  amount: number;
+  left: number;
+  overdue: boolean;
+};
 
 @Injectable()
 export class ReportsService {
@@ -25,20 +37,39 @@ export class ReportsService {
     const today = queryDate || getTashkentToday();
     const currentMonthPrefix = today.slice(0, 7); // "YYYY-MM"
 
-    // 1. Fetch active sales with all payments and car
-    const activeSales = await this.prisma.sale.findMany({
-      where: {
-        dealershipId,
-        status: 'ACTIVE',
-      },
-      include: {
-        car: true,
-        schedules: { orderBy: { number: 'asc' } },
-        payments: {
-          where: { isVoided: false },
+    const todayDateObj = parseDateString(today);
+    const [firstDayOfMonth, lastDayOfMonth] =
+      getMonthBounds(currentMonthPrefix);
+
+    // Mustaqil so'rovlar parallel (P-2); to'lovlar SQL'da jamlanadi (P-1).
+    const [
+      activeSales,
+      todayAgg,
+      carsInStock,
+      carsSoldThisMonth,
+      carsSoldTotal,
+    ] = await Promise.all([
+      loadSalesWithPaymentTotals(this.prisma, dealershipId, ['ACTIVE']),
+      this.prisma.payment.aggregate({
+        where: { dealershipId, date: todayDateObj, isVoided: false },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      this.prisma.car.count({
+        where: { dealershipId, status: 'STOCK', deletedAt: null },
+      }),
+      this.prisma.sale.count({
+        where: {
+          dealershipId,
+          isLegacy: false,
+          saleDate: { gte: firstDayOfMonth, lte: lastDayOfMonth },
+          status: { in: ['ACTIVE', 'CLOSED'] },
         },
-      },
-    });
+      }),
+      this.prisma.sale.count({
+        where: { dealershipId, status: { in: ['ACTIVE', 'CLOSED'] } },
+      }),
+    ]);
 
     let streetMoney = 0;
     let thisMonthDue = 0;
@@ -51,10 +82,10 @@ export class ReportsService {
       { month: string; title: string; amount: number; count: number }
     >();
 
-    for (const sale of activeSales) {
+    for (const { sale, totals } of activeSales) {
       const summary = this.summaryService.calculateSaleSummary(
         sale,
-        sale.payments,
+        totals.payments,
         today,
       );
 
@@ -96,51 +127,7 @@ export class ReportsService {
       }
     }
 
-    // 2. Today's collected payments
-    const todayDateObj = parseDateString(today);
-    const todayPayments = await this.prisma.payment.findMany({
-      where: {
-        dealershipId,
-        date: todayDateObj,
-        isVoided: false,
-      },
-    });
-
-    let todayCollected = 0;
-    for (const p of todayPayments) {
-      todayCollected += Number(p.amount);
-    }
-
-    // 3. Cars count
-    const carsInStock = await this.prisma.car.count({
-      where: {
-        dealershipId,
-        status: 'STOCK',
-        deletedAt: null,
-      },
-    });
-
-    const [firstDayOfMonth, lastDayOfMonth] =
-      getMonthBounds(currentMonthPrefix);
-
-    const carsSoldThisMonth = await this.prisma.sale.count({
-      where: {
-        dealershipId,
-        isLegacy: false,
-        saleDate: {
-          gte: firstDayOfMonth,
-          lte: lastDayOfMonth,
-        },
-        status: { in: ['ACTIVE', 'CLOSED'] },
-      },
-    });
-
-    const carsSoldTotal = await this.prisma.sale.count({
-      where: {
-        dealershipId,
-        status: { in: ['ACTIVE', 'CLOSED'] },
-      },
-    });
+    const todayCollected = Number(todayAgg._sum.amount ?? 0);
 
     // Sort upcoming months chronologically
     const upcomingMonths = Array.from(upcomingMonthsMap.values()).sort((a, b) =>
@@ -152,7 +139,7 @@ export class ReportsService {
       street_money: streetMoney,
       today: {
         collected: todayCollected,
-        count: todayPayments.length,
+        count: todayAgg._count._all,
       },
       this_month: {
         due: thisMonthDue,
@@ -224,26 +211,18 @@ export class ReportsService {
     const today = getTashkentToday();
     const targetMonth = month || today.slice(0, 7);
 
-    const activeSales = await this.prisma.sale.findMany({
-      where: {
-        dealershipId,
-        status: 'ACTIVE',
-      },
-      include: {
-        car: true,
-        schedules: { orderBy: { number: 'asc' } },
-        payments: {
-          where: { isVoided: false },
-        },
-      },
-    });
+    const activeSales = await loadSalesWithPaymentTotals(
+      this.prisma,
+      dealershipId,
+      ['ACTIVE'],
+    );
 
-    const rows: any[] = [];
+    const rows: MonthReportRow[] = [];
 
-    for (const sale of activeSales) {
+    for (const { sale, totals } of activeSales) {
       const summary = this.summaryService.calculateSaleSummary(
         sale,
-        sale.payments,
+        totals.payments,
         today,
       );
 
@@ -279,26 +258,18 @@ export class ReportsService {
   async getOverdueReport(dealershipId: string) {
     const today = getTashkentToday();
 
-    const activeSales = await this.prisma.sale.findMany({
-      where: {
-        dealershipId,
-        status: 'ACTIVE',
-      },
-      include: {
-        car: true,
-        schedules: { orderBy: { number: 'asc' } },
-        payments: {
-          where: { isVoided: false },
-        },
-      },
-    });
+    const activeSales = await loadSalesWithPaymentTotals(
+      this.prisma,
+      dealershipId,
+      ['ACTIVE'],
+    );
 
-    const rows: any[] = [];
+    const rows: ReturnType<typeof formatOverdueItem>[] = [];
 
-    for (const sale of activeSales) {
+    for (const { sale, totals } of activeSales) {
       const summary = this.summaryService.calculateSaleSummary(
         sale,
-        sale.payments,
+        totals.payments,
         today,
       );
 

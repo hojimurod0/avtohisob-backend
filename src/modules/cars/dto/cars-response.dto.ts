@@ -40,6 +40,17 @@ export class CarItemDto {
   @ApiProperty({ example: 125000000 })
   price!: number;
 
+  @ApiProperty({ example: 'Oq', description: 'Rangi (eski mashinalarda "")' })
+  color!: string;
+
+  @ApiProperty({
+    example: 120000,
+    nullable: true,
+    type: Number,
+    description: 'Probeg, km (kiritilmagan boʻlsa null)',
+  })
+  mileage!: number | null;
+
   @ApiProperty({ example: '2026-10-01T12:00:00.000Z' })
   created_at!: Date;
 

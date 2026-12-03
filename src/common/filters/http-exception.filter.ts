@@ -7,6 +7,11 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Response } from 'express';
+import { mapPrismaError } from './prisma-error.mapper.js';
+import {
+  safeErrorStack,
+  safeLogPath,
+} from '../helpers/log-redact.helper.js';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -20,7 +25,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let errorCode = 'INTERNAL_SERVER_ERROR';
     let message = 'Serverda ichki xatolik yuz berdi';
-    let errors: any = null;
+    let errors: unknown = null;
+    let retryAfter: number | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -33,7 +39,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
         typeof exceptionResponse === 'object' &&
         exceptionResponse !== null
       ) {
-        const resp = exceptionResponse as Record<string, any>;
+        const resp = exceptionResponse as {
+          code?: string;
+          message?: unknown;
+          errors?: unknown;
+          retry_after?: unknown;
+        };
         errorCode = resp.code || exception.name.toUpperCase();
 
         if (Array.isArray(resp.message)) {
@@ -46,6 +57,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
         if (resp.errors) {
           errors = resp.errors;
         }
+
+        if (typeof resp.retry_after === 'number' && resp.retry_after > 0) {
+          retryAfter = Math.ceil(resp.retry_after);
+        }
       }
 
       // Multer / express inglizcha xabar beradi — foydalanuvchiga tushunarli qilamiz.
@@ -54,12 +69,24 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message =
           'Yuborilgan maʼlumot juda katta (pasport rasmi 8 MB dan kichik boʻlishi kerak)';
       }
+    } else if (mapPrismaError(exception)) {
+      const mapped = mapPrismaError(exception)!;
+      status = mapped.status;
+      errorCode = mapped.code;
+      message = mapped.message;
+      this.logger.warn(
+        `[${request.id ?? '-'}] Prisma ${(exception as { code?: string }).code} on ${request.method} ${safeLogPath(request.originalUrl || request.url)}`,
+      );
     } else {
+      // Xato matni va stack tozalanadi: Prisma xatolarida so'rov argumentlari (pasport, telefon) bo'ladi.
       this.logger.error(
-        `Unhandled Exception on ${request.method} ${request.url}:`,
-        (exception as Error)?.stack || exception,
+        `[${request.id ?? '-'}] Unhandled Exception on ${request.method} ${safeLogPath(request.originalUrl || request.url)}`,
+        safeErrorStack(exception) ?? 'unknown error',
       );
     }
+
+    // 429 blok: klient shuncha soniya kutib qayta urinadi (throttler o'zi ham shu sarlavhani qo'yadi).
+    if (retryAfter) response.setHeader('Retry-After', String(retryAfter));
 
     response.status(status).json({
       success: false,
@@ -68,6 +95,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
       error: {
         code: errorCode,
         details: errors,
+        ...(retryAfter ? { retry_after: retryAfter } : {}),
+        ...(request.id ? { request_id: request.id } : {}),
       },
       errors,
     });

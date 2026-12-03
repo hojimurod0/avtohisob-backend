@@ -14,6 +14,8 @@
 #   backup_KUN_OY_YIL.tar.gpg — texnik zaxira, GPG bilan shifrlangan. Ichida:
 #       database.dump — pg_dump custom format (restore.sh bilan qayta tiklash uchun)
 #       data.sql      — shu dump'dan olingan o'qiladigan ma'lumotlar (viewer/backup-viewer.html uchun)
+#       uploads.tar   — UPLOAD_DIR dagi rasmlar (pasport, mashina), BACKUP_UPLOADS=0 bo'lmasa
+#       uploads-manifest.txt — diler (papka) bo'yicha rasmlar hajmi va soni
 #
 # Talab qilinadigan dastur(lar): pg_dump, pg_restore, gpg, tar, curl, sha256sum, split, flock, shred;
 # Excel hisobot uchun qo'shimcha: node va backend'ning `pnpm build` qilingan nusxasi.
@@ -55,6 +57,9 @@ REPORT_SCRIPT="${REPORT_SCRIPT:-${SCRIPT_DIR}/export-report.mjs}"
 NODE_BIN="${NODE_BIN:-node}"   # cron'ning PATH'ida node bo'lmasa, to'liq yo'lni bering (masalan nvm bilan o'rnatilgan bo'lsa)
 # Mijoz hisoboti (Excel) shu chatga boradi; berilmasa texnik zaxira bilan bir chatga.
 TELEGRAM_CLIENT_CHAT_ID="${TELEGRAM_CLIENT_CHAT_ID:-${TELEGRAM_CHAT_ID:-}}"
+# Rasmlar (pasport, mashina) papkasi — backend .env dagi UPLOAD_DIR bilan bir xil bo'lsin.
+UPLOAD_DIR="${UPLOAD_DIR:-}"
+BACKUP_UPLOADS="${BACKUP_UPLOADS:-1}"   # 0 — rasmlar zaxiraga qo'shilmaydi (masalan alohida rsync bilan olinsa)
 
 # GPG_RECIPIENT bir nechta bo'lishi mumkin (bo'sh joy bilan): masalan dasturchi va mijoz kaliti.
 # Har biri zaxirani o'z maxfiy kaliti bilan ocha oladi.
@@ -198,7 +203,35 @@ pg_restore --list "$DUMP_FILE" >/dev/null
 # ikkalasi bir vaqtdagi bir xil holat. Viewer shu faylni o'qiydi.
 pg_restore --data-only --no-owner --no-privileges --file="$DATA_FILE" "$DUMP_FILE"
 
-tar --format=ustar -C "$WORK_DIR" -cf "$PAYLOAD_FILE" database.dump data.sql
+PAYLOAD_ITEMS=(database.dump data.sql)
+
+# Rasmlar: bazada faqat fayl nomi bor, rasmlarning o'zi diskda. Server yo'qolsa ular ham kerak.
+if [[ "$BACKUP_UPLOADS" != "0" ]]; then
+  if [[ -n "$UPLOAD_DIR" && -d "$UPLOAD_DIR" ]]; then
+    log "Rasmlar arxivlanmoqda: $UPLOAD_DIR"
+    MANIFEST_FILE="${WORK_DIR}/uploads-manifest.txt"
+    {
+      echo "# AvtoHisob rasmlari: diler_id  bayt  fayllar  ($(date '+%d.%m.%Y %H:%M:%S'))"
+      for dealer_dir in "$UPLOAD_DIR"/*/; do
+        [[ -d "$dealer_dir" ]] || continue
+        bytes="$(du -sb "$dealer_dir" 2>/dev/null | cut -f1)"
+        files="$(find "$dealer_dir" -type f | wc -l | tr -d ' ')"
+        echo "$(basename "$dealer_dir")  ${bytes:-0}  ${files}"
+      done
+    } > "$MANIFEST_FILE"
+    tar --format=gnu -C "$UPLOAD_DIR" -cf "${WORK_DIR}/uploads.tar" .
+    chmod 600 "$MANIFEST_FILE" "${WORK_DIR}/uploads.tar"
+    PAYLOAD_ITEMS+=(uploads.tar uploads-manifest.txt)
+    log "Rasmlar arxivi: $(du -h "${WORK_DIR}/uploads.tar" | cut -f1)"
+  else
+    log "OGOHLANTIRISH: UPLOAD_DIR berilmagan yoki topilmadi — rasmlar zaxiraga KIRMADI"
+    tg_send_message "⚠️ Zaxirada rasmlar yo'q: backup.env da UPLOAD_DIR berilmagan yoki papka topilmadi. Dasturchiga xabar bering."
+  fi
+else
+  log "BACKUP_UPLOADS=0 — rasmlar zaxiraga qo'shilmadi."
+fi
+
+tar --format=gnu -C "$WORK_DIR" -cf "$PAYLOAD_FILE" "${PAYLOAD_ITEMS[@]}"
 chmod 600 "$DUMP_FILE" "$DATA_FILE" "$PAYLOAD_FILE"
 
 # ---------------------------------------------------------------------------
@@ -226,10 +259,14 @@ log "Shifrlash tugadi. Hajm: $(du -h "$ENCRYPTED_FILE" | cut -f1), SHA256: ${ENC
 # 5. Mijoz uchun parolli Excel hisobot (ixtiyoriy). Bu bosqich muvaffaqiyatsiz
 #    bo'lsa ham asosiy (texnik) zaxira baribir yuboriladi.
 # ---------------------------------------------------------------------------
-if [[ -n "${REPORT_PASSWORD:-}" ]]; then
+# Hisobot faqat bitta dilerniki (REPORT_DEALERSHIP_ID): bir serverda bir nechta avtosalon bo'lsa,
+# boshqa salon ma'lumoti mijoz chatiga ketmasligi uchun dilerni aniq ko'rsatish shart.
+if [[ -n "${REPORT_PASSWORD:-}" && -z "${REPORT_DEALERSHIP_ID:-}" ]]; then
+  log "REPORT_DEALERSHIP_ID berilmagan — Excel hisobot o'tkazib yuborildi (texnik zaxira baribir yuboriladi)."
+elif [[ -n "${REPORT_PASSWORD:-}" ]]; then
   log "Excel hisobot tayyorlanmoqda..."
   REPORT_FILE="${BACKUP_DIR}/${BASENAME}.xlsx"
-  if ! DATABASE_URL="$DATABASE_URL" REPORT_PASSWORD="$REPORT_PASSWORD" "$NODE_BIN" "$REPORT_SCRIPT" "$REPORT_FILE" "$DISPLAY_DATE"; then
+  if ! DATABASE_URL="$DATABASE_URL" REPORT_PASSWORD="$REPORT_PASSWORD" REPORT_DEALERSHIP_ID="$REPORT_DEALERSHIP_ID" "$NODE_BIN" "$REPORT_SCRIPT" "$REPORT_FILE" "$DISPLAY_DATE"; then
     log "OGOHLANTIRISH: Excel hisobot yaratilmadi (texnik zaxira baribir yuboriladi)"
     tg_send_message "⚠️ Excel hisobot yaratilmadi, texnik zaxira esa tayyor. Dasturchiga xabar bering."
     REPORT_FILE=""

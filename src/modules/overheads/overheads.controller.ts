@@ -1,3 +1,4 @@
+import { OwnerOnly } from '../../common/decorators/staff-access.decorator.js';
 import {
   Body,
   Controller,
@@ -19,6 +20,7 @@ import { OverheadsService } from './overheads.service.js';
 @ApiTags('Overheads (umumiy xarajatlar)')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth('JWT-auth')
+@OwnerOnly()
 @Controller('overheads')
 export class OverheadsController {
   constructor(private readonly overheadsService: OverheadsService) {}

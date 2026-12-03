@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { ConsoleLogger, Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -12,9 +12,14 @@ import { timingSafeEqual } from 'crypto';
 import { AppModule } from './app.module.js';
 import { AppConfigService } from './config/app-config.service.js';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor.js';
-import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
+import { createRequestLogger } from './common/middleware/request-logger.middleware.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { validationExceptionFactory } from './common/pipes/validation-exception.factory.js';
+import { parseTrustProxy } from './common/helpers/trust-proxy.helper.js';
+import {
+  overlapsPrivateUploads,
+  privateUploadDir,
+} from './common/helpers/upload-paths.helper.js';
 
 /** Parolni solishtirish vaqtiga qarab taxmin qilib bo'lmasin. */
 function safeEqual(a: string, b: string): boolean {
@@ -24,9 +29,25 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 async function bootstrap() {
+  // Loglar: production'da bir qatorli JSON (pm2/journald/Loki uchun qulay), aks holda oddiy matn.
+  // LOG_FORMAT=json|text bilan majburlash mumkin.
+  const logFormat = (
+    process.env.LOG_FORMAT ||
+    ((process.env.NODE_ENV || '').trim() === 'production' ? 'json' : 'text')
+  )
+    .trim()
+    .toLowerCase();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger:
+      logFormat === 'json'
+        ? new ConsoleLogger({ json: true, colors: false })
+        : undefined,
+  });
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const configService = app.get(AppConfigService);
+
+  // So'rov logi eng birinchi: id beriladi va javob (xato, 401/403/429 ham) yozilgach loglanadi.
+  app.use(createRequestLogger());
 
   // Security & compression
   app.use(
@@ -41,8 +62,10 @@ async function bootstrap() {
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   app.enableShutdownHooks();
 
-  // Proxy trust for HTTPS behind reverse proxy (Nginx / Cloudflare)
-  app.set('trust proxy', 1);
+  // nginx orqasida mijozning haqiqiy IP'si (req.ip) X-Forwarded-For dan olinadi.
+  // TRUST_PROXY — ishonchli proksilar soni (nginx: 1; Cloudflare + nginx: 2) yoki 'loopback' kabi ro'yxat.
+  // Aks holda hamma so'rov 127.0.0.1 bo'lib, bir IP chegarasi hamma dilerlarga birdan ta'sir qiladi.
+  app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 
   // CORS
   const configuredOrigins = configService.server.allowedOrigins;
@@ -92,15 +115,23 @@ async function bootstrap() {
     ],
   });
 
-  // Static files serving (/uploads/)
+  // Static files serving (/uploads/) — maxfiy rasmlar papkasi bilan ustma-ust tushsa, ochiq tarqatilmaydi.
   const uploadsDir = join(process.cwd(), 'uploads');
-  if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir, { recursive: true });
-  }
+  if (overlapsPrivateUploads(uploadsDir, privateUploadDir())) {
+    logger.warn(
+      "/uploads/ ochiq tarqatilmaydi: UPLOAD_DIR shu papkaga to'g'ri keladi (pasport rasmlari faqat API orqali beriladi)",
+    );
+  } else {
+    if (!fs.existsSync(uploadsDir)) {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+    }
 
-  app.useStaticAssets(uploadsDir, {
-    prefix: '/uploads/',
-  });
+    app.useStaticAssets(uploadsDir, {
+      prefix: '/uploads/',
+      index: false,
+      dotfiles: 'deny',
+    });
+  }
 
   // Global prefix with exclusions
   app.setGlobalPrefix('api/v1', {
@@ -123,10 +154,7 @@ async function bootstrap() {
   // Global Interceptors and Filters
   const reflector = app.get(Reflector);
 
-  app.useGlobalInterceptors(
-    new LoggingInterceptor(),
-    new TransformInterceptor(reflector),
-  );
+  app.useGlobalInterceptors(new TransformInterceptor(reflector));
 
   app.useGlobalFilters(new HttpExceptionFilter());
 
@@ -219,7 +247,9 @@ async function bootstrap() {
     },
   });
 
-  await app.listen(port);
+  // Production'da standart faqat 127.0.0.1 (nginx shu manzilga proxy qiladi): 4000 port tashqaridan ochiq bo'lsa
+  // X-Forwarded-For soxtalashtirib IP bloklarini chetlab o'tish mumkin edi (S-4). `HOST` bilan o'zgartiriladi.
+  await app.listen(port, configService.server.host);
 
   logger.log(
     `AvtoHisob backend muvaffaqiyatli ishga tushdi: ${baseUrl}/api/v1`,

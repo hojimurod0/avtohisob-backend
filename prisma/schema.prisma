@@ -39,54 +39,108 @@ enum PaymentMethod {
   TRANSFER
 }
 
+/// Diler (avtosalon) holati: BLOCKED bo'lsa kirish va barcha so'rovlar 403, ma'lumoti o'chmaydi.
+enum DealershipStatus {
+  ACTIVE
+  BLOCKED
+}
+
 enum DevicePlatform {
   ANDROID
   IOS
 }
 
 model Dealership {
-  id                       String    @id @default(uuid())
-  name                     String    @db.VarChar(120)
-  phone                    String    @unique @db.VarChar(13)
-  passwordHash             String    @map("password_hash") @db.VarChar(255)
-  role                     Role      @default(OWNER)
-  isActive                 Boolean   @default(true) @map("is_active")
-  failedAttempts           Int       @default(0) @map("failed_attempts")
-  lockedUntil              DateTime? @map("locked_until")
-  passwordChangedAt        DateTime? @map("password_changed_at")
-  accountantPhone          String?   @map("accountant_phone") @db.VarChar(13)
-  accountantTelegramChatId String?   @map("accountant_telegram_chat_id") @db.VarChar(40)
-  reminderEnabled          Boolean   @default(true) @map("reminder_enabled")
-  reminderTime             String    @default("09:00") @map("reminder_time") @db.VarChar(5)
-  shortPlanMonths          Int       @default(3) @map("short_plan_months")
-  receiptCounter           Int       @default(0) @map("receipt_counter")
-  createdAt                DateTime  @default(now()) @map("created_at")
-  updatedAt                DateTime  @updatedAt @map("updated_at")
+  id                       String           @id @default(uuid())
+  name                     String           @db.VarChar(120)
+  /// Salon egasining ismi (admin panel). Eski dilerlarda null.
+  ownerName                String?          @map("owner_name") @db.VarChar(120)
+  phone                    String           @unique @db.VarChar(13)
+  passwordHash             String           @map("password_hash") @db.VarChar(255)
+  role                     Role             @default(OWNER)
+  isActive                 Boolean          @default(true) @map("is_active")
+  failedAttempts           Int              @default(0) @map("failed_attempts")
+  lockedUntil              DateTime?        @map("locked_until")
+  /// Ketma-ket login bloklari soni (S-1: 15 daq → 1 soat → 24 soat)
+  lockCount                Int              @default(0) @map("lock_count")
+  passwordChangedAt        DateTime?        @map("password_changed_at")
+  accountantPhone          String?          @map("accountant_phone") @db.VarChar(13)
+  accountantTelegramChatId String?          @map("accountant_telegram_chat_id") @db.VarChar(40)
+  reminderEnabled          Boolean          @default(true) @map("reminder_enabled")
+  reminderTime             String           @default("09:00") @map("reminder_time") @db.VarChar(5)
+  shortPlanMonths          Int              @default(3) @map("short_plan_months")
+  receiptCounter           Int              @default(0) @map("receipt_counter")
+  /// Server egasi CLI orqali boshqaradi (scripts/dealers.mjs).
+  status                   DealershipStatus @default(ACTIVE)
+  blockedAt                DateTime?        @map("blocked_at")
+  blockedReason            String?          @map("blocked_reason") @db.VarChar(200)
+  /// Obuna muddati (shu payt o'tgach 403 SUBSCRIPTION_EXPIRED). null — cheklanmagan.
+  paidUntil                DateTime?        @map("paid_until")
+  /// A-1: admin oxirgi marta kiritgan obuna — oylar soni, narx (dollar, butun) va qachon. Eski salonlarda null.
+  subscriptionMonths       Int?             @map("subscription_months") @db.SmallInt
+  subscriptionPrice        Int?             @map("subscription_price")
+  subscriptionAt           DateTime?        @map("subscription_at")
+  lastLoginAt              DateTime?        @map("last_login_at")
+  createdAt                DateTime         @default(now()) @map("created_at")
+  updatedAt                DateTime         @updatedAt @map("updated_at")
 
   refreshTokens RefreshToken[]
   deviceTokens  DeviceToken[]
   cars          Car[]
   carExpenses   CarExpense[]
+  carPhotos     CarPhoto[]
   overheads     Overhead[]
   sales         Sale[]
   payments      Payment[]
   notifications Notification[]
   auditLogs     AuditLog[]
+  staff         Staff[]
 
   @@map("dealerships")
+}
+
+/// Salon xodimi (v2): egasi qo'shadi, telefon + PIN bilan kiradi, ruxsatlari cheklangan.
+/// Telefon butun tizimda yagona (dealerships.phone bilan ham — bazada trigger tekshiradi).
+model Staff {
+  id                String    @id @default(uuid())
+  dealershipId      String    @map("dealership_id")
+  name              String    @db.VarChar(80)
+  phone             String    @unique @db.VarChar(13)
+  passwordHash      String    @map("password_hash") @db.VarChar(255)
+  /// Lavozim — faqat matn ("Menejer", "Sotuvchi"), ruxsatlarga ta'sir qilmaydi.
+  position          String    @default("") @db.VarChar(60)
+  isActive          Boolean   @default(true) @map("is_active")
+  failedAttempts    Int       @default(0) @map("failed_attempts")
+  lockedUntil       DateTime? @map("locked_until")
+  lockCount         Int       @default(0) @map("lock_count")
+  passwordChangedAt DateTime? @map("password_changed_at")
+  lastLoginAt       DateTime? @map("last_login_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  dealership    Dealership     @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+  deviceTokens  DeviceToken[]
+
+  @@index([dealershipId])
+  @@map("staff")
 }
 
 model RefreshToken {
   id           String    @id @default(uuid())
   dealershipId String    @map("dealership_id")
+  /// Xodim sessiyasi bo'lsa — xodim id; egasi sessiyasida null.
+  staffId      String?   @map("staff_id")
   tokenHash    String    @unique @map("token_hash") @db.VarChar(255)
   expiresAt    DateTime  @map("expires_at")
   revokedAt    DateTime? @map("revoked_at")
   createdAt    DateTime  @default(now()) @map("created_at")
 
   dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  staff      Staff?     @relation(fields: [staffId], references: [id], onDelete: Cascade)
 
   @@index([dealershipId])
+  @@index([staffId])
   @@map("refresh_tokens")
 }
 
@@ -105,16 +159,26 @@ model Car {
   sellerPinfl             String    @default("") @map("seller_pinfl") @db.VarChar(14)
   sellerPassportPhoto     String    @default("") @map("seller_passport_photo")
   sellerPassportPhotoBack String    @default("") @map("seller_passport_photo_back")
+  /// Rangi (erkin matn, ≤30 belgi); eski mashinalarda "".
+  color                   String    @default("") @db.VarChar(30)
+  /// Probeg (km), 0…2 000 000; kiritilmagan bo'lsa null.
+  mileage                 Int?
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
   deletedAt               DateTime? @map("deleted_at")
+  /// S-6: kim omborga qo'shgan (egasi — diler id, xodim — staff id) va ismi (o'sha paytdagi snapshot, FK yo'q).
+  createdByUserId         String?   @map("created_by_user_id") @db.VarChar(36)
+  createdByName           String?   @map("created_by_name") @db.VarChar(120)
 
-  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  dealership Dealership   @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
   sales      Sale[]
   expenses   CarExpense[]
+  photos     CarPhoto[]
 
-  @@index([dealershipId])
-  @@index([dealershipId, status])
+  /// Ro'yxat: salon bo'yicha yangi mashinalar birinchi (P-3).
+  @@index([dealershipId, createdAt])
+  /// Holat filtri + tartib; "omborda" soni ham shu indeksdan (P-3).
+  @@index([dealershipId, status, createdAt])
   @@index([dealershipId, plateNormalized])
   @@map("cars")
 }
@@ -149,6 +213,12 @@ model Sale {
   isLegacy          Boolean    @default(false) @map("is_legacy")
   status            SaleStatus @default(ACTIVE)
   cancelledAt       DateTime?  @map("cancelled_at")
+  /// Kim kiritgan (egasi — diler id, xodim — staff id) va ismi (o'sha paytdagi).
+  createdByUserId   String?    @map("created_by_user_id") @db.VarChar(36)
+  createdByName     String?    @map("created_by_name") @db.VarChar(120)
+  /// Mijozga ochiq qarz havolasi tokeni (F3); null — havola yo'q yoki bekor qilingan.
+  publicToken       String?    @unique @map("public_token") @db.VarChar(64)
+  publicTokenAt     DateTime?  @map("public_token_at")
   createdAt         DateTime   @default(now()) @map("created_at")
   updatedAt         DateTime   @updatedAt @map("updated_at")
 
@@ -157,35 +227,39 @@ model Sale {
   payments   Payment[]
   schedules  SaleSchedule[]
 
-  @@index([dealershipId])
+  /// Ro'yxat: GET /sales orderBy created_at (P-3).
+  @@index([dealershipId, createdAt])
   @@index([dealershipId, status])
+  /// Kassa hisoboti: shu oyda sotilganlar soni (P-3).
+  @@index([dealershipId, saleDate])
   @@index([carId])
   @@map("sales")
 }
 
 model Payment {
-  id             String        @id @default(uuid())
-  dealershipId   String        @map("dealership_id")
-  saleId         String        @map("sale_id")
-  date           DateTime      @db.Date
-  amount         BigInt
-  kind           PaymentKind
-  method         PaymentMethod @default(CASH)
-  note           String        @default("") @db.Text
-  currency       String        @default("USD") @db.VarChar(3)
-  exchangeRate   Decimal       @default(1) @map("exchange_rate") @db.Decimal(10, 4)
-  contractAmount BigInt?       @map("contract_amount")
-  receiptNumber  String        @map("receipt_number") @db.VarChar(20)
-  idempotencyKey String?       @map("idempotency_key") @db.VarChar(128)
-  isVoided       Boolean       @default(false) @map("is_voided")
-  voidReason     String        @default("") @map("void_reason") @db.Text
-  voidedAt       DateTime?     @map("voided_at")
-  createdAt      DateTime      @default(now()) @map("created_at")
+  id              String        @id @default(uuid())
+  dealershipId    String        @map("dealership_id")
+  saleId          String        @map("sale_id")
+  date            DateTime      @db.Date
+  amount          BigInt
+  kind            PaymentKind
+  method          PaymentMethod @default(CASH)
+  note            String        @default("") @db.Text
+  currency        String        @default("USD") @db.VarChar(3)
+  exchangeRate    Decimal       @default(1) @map("exchange_rate") @db.Decimal(10, 4)
+  contractAmount  BigInt?       @map("contract_amount")
+  receiptNumber   String        @map("receipt_number") @db.VarChar(20)
+  idempotencyKey  String?       @map("idempotency_key") @db.VarChar(128)
+  isVoided        Boolean       @default(false) @map("is_voided")
+  voidReason      String        @default("") @map("void_reason") @db.Text
+  voidedAt        DateTime?     @map("voided_at")
+  createdByUserId String?       @map("created_by_user_id") @db.VarChar(36)
+  createdByName   String?       @map("created_by_name") @db.VarChar(120)
+  createdAt       DateTime      @default(now()) @map("created_at")
 
   dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
   sale       Sale       @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
-  @@index([dealershipId])
   @@index([saleId])
   @@index([dealershipId, date])
   @@index([receiptNumber])
@@ -215,10 +289,14 @@ model DeviceToken {
   appVersion   String?        @map("app_version") @db.VarChar(40)
   lastSeenAt   DateTime       @default(now()) @map("last_seen_at")
   createdAt    DateTime       @default(now()) @map("created_at")
+  /// S-9: xodim qurilmasi (null — salon egasi). Egaga xos push (login bloki) faqat staff_id IS NULL ga.
+  staffId      String?        @map("staff_id")
 
   dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  staff      Staff?     @relation(fields: [staffId], references: [id], onDelete: Cascade)
 
   @@index([dealershipId])
+  @@index([staffId])
   @@map("device_tokens")
 }
 
@@ -235,7 +313,8 @@ model Notification {
 
   dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
 
-  @@index([dealershipId])
+  /// Ro'yxat: GET /notifications orderBy sent_at (P-3).
+  @@index([dealershipId, sentAt])
   @@index([dealershipId, readAt])
   @@map("notifications")
 }
@@ -287,4 +366,20 @@ model Overhead {
 
   @@index([dealershipId, date])
   @@map("overheads")
+}
+
+/// Mashina rasmi: fayl diskda (`car-photo-<id>`), bu yerda — egasi va tartibi.
+model CarPhoto {
+  id           String   @id @default(uuid())
+  dealershipId String   @map("dealership_id")
+  carId        String   @map("car_id")
+  position     Int      @default(0)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  car        Car        @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  @@index([carId])
+  @@index([dealershipId])
+  @@map("car_photos")
 }

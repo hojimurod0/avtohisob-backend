@@ -74,8 +74,12 @@ jobs:
             git reset --hard origin/production
             pnpm install --frozen-lockfile
             pnpm run prisma:generate
+            # Migratsiyadan oldin zaxira (I-1): sozlangan bo'lsa majburiy, xato bersa deploy to'xtaydi.
+            if [ -f /etc/avtohisob/backup.env ]; then BACKUP_ENV_FILE=/etc/avtohisob/backup.env bash scripts/backup/db-backup.sh; else echo ">> [DEPLOY] OGOHLANTIRISH: backup.env yo'q — zaxirasiz migratsiya"; fi
             pnpm run prisma:deploy
             pnpm run build
             pm2 startOrReload ecosystem.config.cjs --env production
             pm2 save
+            sleep 5
+            curl -fsS http://127.0.0.1:4000/health > /dev/null || { echo ">> [DEPLOY] XATO: /health javob bermadi"; pm2 logs --lines 50 --nostream; exit 1; }
             echo ">> [DEPLOY] AvtoHisob Backend muvaffaqiyatli ishga tushirildi!"

@@ -4,11 +4,13 @@ import { ThrottlerGuard } from '@nestjs/throttler';
 
 const jwt = new JwtService();
 
-/** Joriy so'rovning IP manzili (Nginx / Cloudflare orqali kelganda ham — `trust proxy` yoqilgan). */
-function clientIp(req: Record<string, any>): string {
-  return req.ips?.length
-    ? req.ips[0]
-    : req.ip || req.socket?.remoteAddress || 'unknown';
+/**
+ * Joriy so'rovning haqiqiy IP manzili. `trust proxy` (main.ts, TRUST_PROXY) yoqilgani uchun Express
+ * `req.ip` ni X-Forwarded-For dan faqat ishonchli proksilar soni bo'yicha oladi — mijoz o'zi yozgan
+ * soxta X-Forwarded-For boshi hisobga olinmaydi.
+ */
+export function clientIp(req: Record<string, any>): string {
+  return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
 @Injectable()

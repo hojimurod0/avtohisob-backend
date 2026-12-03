@@ -1,20 +1,16 @@
 import {
   ConflictException,
-  UnprocessableEntityException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import type { Actor } from '../../common/helpers/staff-access.helper.js';
 import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
 import { UpdateCarDto } from './dto/update-car.dto.js';
 import { CreateExpenseDto } from './dto/create-expense.dto.js';
-import {
-  diffInDays,
-  formatDateString,
-  getTashkentToday,
-  parseDateString,
-} from '../../common/helpers/tashkent-date.helper.js';
+import { getTashkentToday } from '../../common/helpers/tashkent-date.helper.js';
 import {
   isSpecialPlate,
   validatePassportNumber,
@@ -31,9 +27,45 @@ import {
   type PassportSide,
   type UploadedImage,
 } from '../../common/services/passport-storage.service.js';
+import { carGalleryFileKey } from './car-photos.service.js';
+import {
+  assertSellerPhone,
+  buildCarsWhere,
+  carPhotoKey,
+  daysInStockOf,
+  formatCar,
+} from './cars-format.js';
+import {
+  addExpense,
+  deleteExpense,
+  expenseTotals,
+  getExpenses,
+  getExpensesForCars,
+  type CarExpensesContext,
+} from './cars-expenses.js';
 
-const carPhotoKey = (carId: string) => `car_${carId}`;
+/** Faol yoki yopilgan sotuv (mashina kartasida xaridor ko'rinadi). */
+const activeSaleInclude = {
+  where: { status: { in: ['ACTIVE', 'CLOSED'] } },
+  select: {
+    id: true,
+    buyerName: true,
+    buyerPhone: true,
+    type: true,
+    price: true,
+    saleDate: true,
+    status: true,
+    createdByUserId: true,
+    createdByName: true,
+  },
+  take: 1,
+} satisfies Prisma.Car$salesArgs;
 
+/**
+ * Mashinalar ombori: ro'yxat, qo'shish, tahrirlash, o'chirish va sotuvchi pasporti.
+ * Javob formati va filtrlar `cars-format`, xarajatlar `cars-expenses`,
+ * galereya rasmlari `car-photos.service` faylida.
+ */
 @Injectable()
 export class CarsService {
   constructor(
@@ -41,110 +73,53 @@ export class CarsService {
     private readonly storage: PassportStorageService,
   ) {}
 
-  private formatCar(
-    car: any,
-    daysInStock: number,
-    activeSale?: any,
-    totalExpenses = 0,
-  ) {
+  private get expensesContext(): CarExpensesContext {
     return {
-      id: car.id,
-      model: car.model,
-      year: car.year,
-      plate: car.plate,
-      status: String(car.status).toLowerCase(),
-      price: Number(car.price),
-      total_expenses: totalExpenses,
-      seller_name: car.sellerName || '',
-      seller_phone: car.sellerPhone || '',
-      seller_passport: car.sellerPassport || '',
-      seller_pinfl: car.sellerPinfl || '',
-      seller_passport_photo: car.sellerPassportPhoto || '',
-      seller_passport_photo_back: car.sellerPassportPhotoBack || '',
-      created_at: car.createdAt,
-      updated_at: car.updatedAt,
-      days_in_stock: daysInStock,
-      sale: activeSale
-        ? {
-            id: activeSale.id,
-            buyer_name: activeSale.buyerName,
-            buyer_phone: activeSale.buyerPhone,
-            type: String(activeSale.type).toLowerCase(),
-            price: Number(activeSale.price),
-            sale_date: formatDateString(activeSale.saleDate),
-          }
-        : null,
+      prisma: this.prisma,
+      assertCar: (dealershipId, carId) =>
+        this.findCarOrThrow(dealershipId, carId),
     };
   }
 
   async getCars(dealershipId: string, query?: GetCarsDto) {
     const today = getTashkentToday();
     const { page, limit, skip } = parsePagination(query);
-
-    const where: any = {
-      dealershipId,
-      deletedAt: null,
-    };
-
-    if (query?.status && query.status.toLowerCase() !== 'all') {
-      where.status = query.status.toUpperCase() as any;
-    }
-
-    if (query?.q && query.q.trim()) {
-      const search = query.q.trim();
-      const searchNormalized = normalizePlate(search);
-
-      where.OR = [
-        { model: { contains: search, mode: 'insensitive' } },
-        { plate: { contains: search, mode: 'insensitive' } },
-        { plateNormalized: { contains: searchNormalized } },
-      ];
-
-      const yearNum = Number(search);
-      if (!isNaN(yearNum)) {
-        where.OR.push({ year: yearNum });
-      }
-    }
+    const where = buildCarsWhere(dealershipId, query);
 
     const [cars, totalItems] = await Promise.all([
       this.prisma.car.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        // P-11: bir xil vaqtda `id` hal qiladi — sahifalar orasida takror/yo'qolish yo'q.
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
         include: {
-          sales: {
-            where: { status: { in: ['ACTIVE', 'CLOSED'] } },
-            select: {
-              id: true,
-              buyerName: true,
-              buyerPhone: true,
-              type: true,
-              price: true,
-              saleDate: true,
-            },
-            take: 1,
+          // P-5 (o'lchangan): Prisma `take: 1` ni xotirada qo'llaydi, `_count` esa butun
+          // car_photos jadvalini GROUP BY qiladi (5,4 → 26 ms) — shuning uchun faqat id lar.
+          photos: {
+            select: { id: true },
+            orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
           },
+          sales: activeSaleInclude,
         },
       }),
       this.prisma.car.count({ where }),
     ]);
 
-    const sums = await this.expenseTotals(
+    const sums = await expenseTotals(
+      this.prisma,
       dealershipId,
       cars.map((c) => c.id),
     );
 
     const formattedCars = cars.map((car) => {
-      const createdAtStr = formatDateString(car.createdAt);
-      const daysInStock = Math.max(0, diffInDays(today, createdAtStr));
       const activeSale = car.sales?.[0] || null;
 
-      return this.formatCar(
+      return formatCar(
         car,
-        daysInStock,
+        daysInStockOf(car.createdAt, today),
         activeSale,
-        sums.get(car.id) ?? 0,
+        sums.get(car.id),
       );
     });
 
@@ -156,20 +131,7 @@ export class CarsService {
 
     const car = await this.prisma.car.findFirst({
       where: { id, dealershipId, deletedAt: null },
-      include: {
-        sales: {
-          where: { status: { in: ['ACTIVE', 'CLOSED'] } },
-          select: {
-            id: true,
-            buyerName: true,
-            buyerPhone: true,
-            type: true,
-            price: true,
-            saleDate: true,
-          },
-          take: 1,
-        },
-      },
+      include: { sales: activeSaleInclude },
     });
 
     if (!car) {
@@ -179,15 +141,41 @@ export class CarsService {
       });
     }
 
-    const createdAtStr = formatDateString(car.createdAt);
-    const daysInStock = Math.max(0, diffInDays(today, createdAtStr));
     const activeSale = car.sales?.[0] || null;
-    const sums = await this.expenseTotals(dealershipId, [car.id]);
+    const sums = await expenseTotals(this.prisma, dealershipId, [car.id]);
 
-    return this.formatCar(car, daysInStock, activeSale, sums.get(car.id) ?? 0);
+    return formatCar(
+      car,
+      daysInStockOf(car.createdAt, today),
+      activeSale,
+      sums.get(car.id),
+    );
   }
 
-  async createCar(dealershipId: string, dto: CreateCarDto) {
+  /** Mashina qo'shish/tahrirlash auditi (X-4): pasport/PINFL/telefon qiymatlari logga TUSHMAYDI. */
+  private carAudit(
+    tx: Prisma.TransactionClient,
+    dealershipId: string,
+    action: 'CAR_CREATE' | 'CAR_UPDATE',
+    carId: string,
+    actor: Actor | undefined,
+    payload: Record<string, unknown>,
+  ) {
+    return tx.auditLog.create({
+      data: {
+        dealershipId,
+        action,
+        entity: 'car',
+        entityId: carId,
+        payload: {
+          by: actor ? { id: actor.userId, name: actor.name } : null,
+          ...payload,
+        } as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  async createCar(dealershipId: string, dto: CreateCarDto, actor?: Actor) {
     const plateNormalized = normalizePlate(dto.plate);
 
     if (!isSpecialPlate(plateNormalized)) {
@@ -208,38 +196,47 @@ export class CarsService {
       }
     }
 
-    if (
-      dto.seller_phone &&
-      dto.seller_phone.trim() !== '' &&
-      !/^\+998\d{9}$/.test(dto.seller_phone.trim())
-    ) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_SELLER_PHONE',
-        message:
-          'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
-      });
-    }
+    assertSellerPhone(dto.seller_phone);
 
-    const car = await this.prisma.car.create({
-      data: {
-        dealershipId,
-        model: dto.model,
-        year: dto.year,
-        plate: dto.plate,
-        plateNormalized,
-        status: 'STOCK',
-        price: BigInt(dto.price || 0),
-        sellerName: (dto.seller_name || '').trim(),
-        sellerPhone: (dto.seller_phone || '').trim(),
-        sellerPassport: validatePassportNumber(dto.seller_passport),
-        sellerPinfl: validatePassportPinfl(dto.seller_pinfl),
-      },
+    const car = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.car.create({
+        data: {
+          dealershipId,
+          model: dto.model,
+          year: dto.year,
+          plate: dto.plate,
+          plateNormalized,
+          status: 'STOCK',
+          price: BigInt(dto.price || 0),
+          sellerName: (dto.seller_name || '').trim(),
+          sellerPhone: (dto.seller_phone || '').trim(),
+          sellerPassport: validatePassportNumber(dto.seller_passport),
+          sellerPinfl: validatePassportPinfl(dto.seller_pinfl),
+          color: (dto.color ?? '').trim(),
+          mileage: dto.mileage ?? null,
+          // S-6: kim qo'shgani faqat auth'dagi foydalanuvchidan (body'dagi ismga ishonilmaydi).
+          createdByUserId: actor?.userId ?? null,
+          createdByName: actor?.name ?? null,
+        },
+      });
+      await this.carAudit(tx, dealershipId, 'CAR_CREATE', created.id, actor, {
+        model: created.model,
+        year: created.year,
+        plate: created.plate,
+        price: Number(created.price),
+      });
+      return created;
     });
 
-    return this.formatCar(car, 0);
+    return formatCar(car, 0);
   }
 
-  async updateCar(dealershipId: string, id: string, dto: UpdateCarDto) {
+  async updateCar(
+    dealershipId: string,
+    id: string,
+    dto: UpdateCarDto,
+    actor?: Actor,
+  ) {
     const car = await this.prisma.car.findFirst({
       where: { id, dealershipId, deletedAt: null },
     });
@@ -251,18 +248,7 @@ export class CarsService {
       });
     }
 
-    if (
-      dto.seller_phone !== undefined &&
-      dto.seller_phone !== null &&
-      dto.seller_phone.trim() !== '' &&
-      !/^\+998\d{9}$/.test(dto.seller_phone.trim())
-    ) {
-      throw new UnprocessableEntityException({
-        code: 'INVALID_SELLER_PHONE',
-        message:
-          'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
-      });
-    }
+    assertSellerPhone(dto.seller_phone);
 
     if (String(car.status).toUpperCase() !== 'STOCK') {
       if (
@@ -278,7 +264,7 @@ export class CarsService {
       }
     }
 
-    const data: any = {};
+    const data: Prisma.CarUpdateInput = {};
     if (dto.model !== undefined) data.model = dto.model;
     if (dto.year !== undefined) data.year = dto.year;
     if (dto.plate !== undefined) {
@@ -313,21 +299,67 @@ export class CarsService {
       data.sellerPassport = validatePassportNumber(dto.seller_passport);
     if (dto.seller_pinfl !== undefined)
       data.sellerPinfl = validatePassportPinfl(dto.seller_pinfl);
+    // Rang: null/"" → "" (tozalash); probeg: null → null (tozalash).
+    if (dto.color !== undefined) data.color = (dto.color ?? '').trim();
+    if (dto.mileage !== undefined) data.mileage = dto.mileage ?? null;
 
-    const updated = await this.prisma.car.update({
-      where: { id },
-      data,
+    // X-4: model/yil/raqam/narx — qiymati bilan; sotuvchi ism/telefon/pasport/PINFL — faqat qaysi maydon
+    // o'zgargani (qiymatlar logga tushmaydi).
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    if (dto.model !== undefined && dto.model !== car.model) {
+      changes.model = { from: car.model, to: dto.model };
+    }
+    if (dto.year !== undefined && dto.year !== car.year) {
+      changes.year = { from: car.year, to: dto.year };
+    }
+    if (dto.plate !== undefined && dto.plate !== car.plate) {
+      changes.plate = { from: car.plate, to: dto.plate };
+    }
+    if (dto.price !== undefined && dto.price !== Number(car.price)) {
+      changes.price = { from: Number(car.price), to: dto.price };
+    }
+    if (data.color !== undefined && data.color !== car.color) {
+      changes.color = { from: car.color, to: data.color };
+    }
+    if (data.mileage !== undefined && data.mileage !== car.mileage) {
+      changes.mileage = { from: car.mileage, to: data.mileage };
+    }
+    const sellerBefore = {
+      seller_name: car.sellerName,
+      seller_phone: car.sellerPhone,
+      seller_passport: car.sellerPassport,
+      seller_pinfl: car.sellerPinfl,
+    };
+    const sellerFields = (
+      Object.keys(sellerBefore) as Array<keyof typeof sellerBefore>
+    ).filter(
+      (k) => dto[k] !== undefined && dto[k]!.trim() !== sellerBefore[k],
+    );
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const u = await tx.car.update({
+        where: { id },
+        data,
+        include: { sales: activeSaleInclude },
+      });
+      if (Object.keys(changes).length || sellerFields.length) {
+        await this.carAudit(tx, dealershipId, 'CAR_UPDATE', id, actor, {
+          changes,
+          ...(sellerFields.length ? { seller_fields: sellerFields } : {}),
+        });
+      }
+      return u;
     });
 
     const today = getTashkentToday();
-    const daysInStock = Math.max(
-      0,
-      diffInDays(today, formatDateString(updated.createdAt)),
+    const sums = await expenseTotals(this.prisma, dealershipId, [id]);
+
+    return formatCar(
+      updated,
+      daysInStockOf(updated.createdAt, today),
+      updated.sales?.[0] || null,
+      sums.get(id),
     );
-
-    const sums = await this.expenseTotals(dealershipId, [id]);
-
-    return this.formatCar(updated, daysInStock, undefined, sums.get(id) ?? 0);
   }
 
   async deleteCar(dealershipId: string, id: string) {
@@ -351,10 +383,15 @@ export class CarsService {
 
     const hasHistory =
       (await this.prisma.sale.count({ where: { carId: id } })) > 0;
+    const gallery = await this.prisma.carPhoto.findMany({
+      where: { carId: id, dealershipId },
+      select: { id: true },
+    });
 
     await this.prisma.$transaction(async (tx) => {
       if (hasHistory) {
         await tx.car.update({ where: { id }, data: { deletedAt: new Date() } });
+        await tx.carPhoto.deleteMany({ where: { carId: id, dealershipId } });
       } else {
         await tx.car.delete({ where: { id } });
       }
@@ -374,7 +411,12 @@ export class CarsService {
       });
     });
 
-    if (!hasHistory) this.storage.remove(dealershipId, carPhotoKey(id));
+    if (!hasHistory) await this.storage.remove(dealershipId, carPhotoKey(id));
+    await Promise.all(
+      gallery.map((p) =>
+        this.storage.remove(dealershipId, carGalleryFileKey(p.id)),
+      ),
+    );
 
     return { message: 'Mashina muvaffaqiyatli o‘chirildi' };
   }
@@ -388,7 +430,7 @@ export class CarsService {
     this.storage.assertValidImage(file);
     await this.findCarOrThrow(dealershipId, id);
 
-    this.storage.save(dealershipId, carPhotoKey(id), side, file!);
+    await this.storage.save(dealershipId, carPhotoKey(id), side, file!);
 
     const url = `/cars/${id}/${side === 'back' ? 'passport-photo-back' : 'passport-photo'}`;
     await this.prisma.car.update({
@@ -421,7 +463,7 @@ export class CarsService {
       });
     }
 
-    this.storage.send(dealershipId, carPhotoKey(id), side, res);
+    await this.storage.send(dealershipId, carPhotoKey(id), side, res);
   }
 
   private async findCarOrThrow(dealershipId: string, id: string) {
@@ -439,72 +481,19 @@ export class CarsService {
     return car;
   }
 
-  /** Mashinalar bo'yicha jami xarajat (bitta so'rov bilan). */
-  private async expenseTotals(dealershipId: string, carIds: string[]) {
-    const map = new Map<string, number>();
-    if (carIds.length === 0) return map;
-
-    const rows = await this.prisma.carExpense.groupBy({
-      by: ['carId'],
-      where: { dealershipId, carId: { in: carIds } },
-      _sum: { amount: true },
-    });
-    for (const r of rows) map.set(r.carId, Number(r._sum.amount ?? 0));
-    return map;
-  }
-
-  private formatExpense(e: any) {
-    return {
-      id: e.id,
-      car_id: e.carId,
-      date: formatDateString(e.date),
-      title: e.title,
-      amount: Number(e.amount),
-      created_at: e.createdAt,
-    };
-  }
-
   async getExpenses(dealershipId: string, carId: string) {
-    await this.findCarOrThrow(dealershipId, carId);
+    return getExpenses(this.expensesContext, dealershipId, carId);
+  }
 
-    const list = await this.prisma.carExpense.findMany({
-      where: { dealershipId, carId },
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-    });
-
-    return list.map((e) => this.formatExpense(e));
+  async getExpensesForCars(dealershipId: string, carIds: string) {
+    return getExpensesForCars(this.prisma, dealershipId, carIds);
   }
 
   async addExpense(dealershipId: string, carId: string, dto: CreateExpenseDto) {
-    await this.findCarOrThrow(dealershipId, carId);
-
-    const expense = await this.prisma.carExpense.create({
-      data: {
-        dealershipId,
-        carId,
-        date: parseDateString(dto.date),
-        title: dto.title.trim(),
-        amount: BigInt(dto.amount),
-      },
-    });
-
-    return this.formatExpense(expense);
+    return addExpense(this.expensesContext, dealershipId, carId, dto);
   }
 
   async deleteExpense(dealershipId: string, expenseId: string) {
-    const expense = await this.prisma.carExpense.findFirst({
-      where: { id: expenseId, dealershipId },
-    });
-
-    if (!expense) {
-      throw new NotFoundException({
-        code: 'EXPENSE_NOT_FOUND',
-        message: 'Xarajat topilmadi',
-      });
-    }
-
-    await this.prisma.carExpense.delete({ where: { id: expenseId } });
-
-    return { message: 'Xarajat o‘chirildi' };
+    return deleteExpense(this.prisma, dealershipId, expenseId);
   }
 }

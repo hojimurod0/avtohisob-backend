@@ -9,8 +9,14 @@ export class PrismaService
   implements OnModuleInit, OnModuleDestroy
 {
   constructor(configService: AppConfigService) {
+    const { url, poolMax, statementTimeoutMs } = configService.database;
     const adapter = new PrismaPg({
-      connectionString: configService.database.url,
+      connectionString: url,
+      max: poolMax,
+      idleTimeoutMillis: 30_000,
+      // Pul to'la bo'lsa so'rov cheksiz kutmasin: 10 soniyada xato (503 o'rniga 500) — logda ko'rinadi.
+      connectionTimeoutMillis: 10_000,
+      ...(statementTimeoutMs > 0 ? { statement_timeout: statementTimeoutMs } : {}),
     });
 
     super({ adapter });

@@ -9,6 +9,10 @@
 #   # Fayl qismlarga bo'lingan bo'lsa, avval ularni tartib bilan birlashtiring:
 #   cat backup_..._.tar.gpg.part000 backup_..._.tar.gpg.part001 > backup_..._.tar.gpg
 #
+# Rasmlarni ham tiklash (zaxirada uploads.tar bo'lsa) — bo'sh papkaga:
+#   RESTORE_UPLOADS_TO=/var/lib/avtohisob/uploads bash restore.sh backup_....tar.gpg "postgresql://..."
+# Bitta dilerni tiklash uchun: restore-dealer.mjs (avval shu skript bilan vaqtinchalik bazaga tiklang).
+#
 # Diqqat: bu skript MAVJUD bazani RESTORE qiladi — bo'sh/yangi bazaga qaytarishni
 # tavsiya etamiz, ishlab turgan production bazasiga bevosita qo'llamang.
 set -euo pipefail
@@ -52,5 +56,19 @@ pg_restore \
   --no-owner --no-privileges \
   --dbname="$TARGET_DB_URL" \
   "$WORK_DIR/database.dump"
+
+RESTORE_UPLOADS_TO="${RESTORE_UPLOADS_TO:-}"
+if [[ -n "$RESTORE_UPLOADS_TO" ]]; then
+  if tar -tf "$WORK_DIR/payload.tar" uploads.tar >/dev/null 2>&1; then
+    echo "Rasmlar tiklanmoqda: $RESTORE_UPLOADS_TO"
+    mkdir -p "$RESTORE_UPLOADS_TO"
+    tar -C "$WORK_DIR" -xf "$WORK_DIR/payload.tar" uploads.tar
+    tar -C "$RESTORE_UPLOADS_TO" -xf "$WORK_DIR/uploads.tar"
+    tar -C "$WORK_DIR" -xf "$WORK_DIR/payload.tar" uploads-manifest.txt 2>/dev/null && cp "$WORK_DIR/uploads-manifest.txt" "$RESTORE_UPLOADS_TO/.restore-manifest.txt" || true
+    echo "Rasmlar tiklandi. Backend foydalanuvchisiga egalik bering: chown -R <user> \"$RESTORE_UPLOADS_TO\""
+  else
+    echo "OGOHLANTIRISH: bu zaxirada rasmlar (uploads.tar) yo'q."
+  fi
+fi
 
 echo "Qayta tiklash yakunlandi. Vaqtinchalik fayllar o'chirildi."

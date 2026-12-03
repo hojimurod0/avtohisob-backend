@@ -107,7 +107,10 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         },
         $transaction: vi.fn(async (cb) => {
           return cb({
-            sale: { update: vi.fn() },
+            sale: {
+              update: vi.fn(),
+              updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+            },
             payment: { updateMany: vi.fn() },
             car: { update: vi.fn() },
             auditLog: { create: vi.fn() },

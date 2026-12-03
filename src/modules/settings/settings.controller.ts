@@ -1,3 +1,4 @@
+import { OwnerOnly } from '../../common/decorators/staff-access.decorator.js';
 import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -15,6 +16,7 @@ import { SettingsService } from './settings.service.js';
 @ApiTags('Settings')
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@OwnerOnly()
 @Controller('settings')
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}

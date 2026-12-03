@@ -1,16 +1,9 @@
-import {
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import {
-  formatDateString,
   getTashkentTime,
   getTashkentToday,
-  isDateDueToday,
 } from '../../common/helpers/tashkent-date.helper.js';
-import { formatMoney } from '../../common/helpers/format.helper.js';
 import { SaleSummaryService } from '../../common/services/sale-summary.service.js';
 import { DevicesService } from '../devices/devices.service.js';
 import { FirebaseService } from '../firebase/firebase.service.js';
@@ -20,7 +13,32 @@ import {
   parsePagination,
   buildPaginatedResult,
 } from '../../common/helpers/pagination.helper.js';
+import {
+  formatNotification,
+  groupPaymentNotifications,
+} from './notifications-format.js';
+import { processDealershipReminders } from './notifications-reminders.js';
+import {
+  loginLockAlertText,
+  type LoginLockAlert,
+} from '../auth/auth-lockout.js';
 
+/**
+ * S-9: faqat salon egasiga tegishli bildirishnoma turlari — xodim ro'yxatida, sonida ko'rinmaydi,
+ * uni o'qilgan qila olmaydi; push faqat egasining qurilmalariga.
+ */
+export const OWNER_ONLY_NOTIFICATION_TYPES = ['login_locked'];
+
+/** Xodim uchun filtr (egasiga — cheklovsiz). */
+function audienceWhere(forStaff: boolean) {
+  return forStaff ? { type: { notIn: OWNER_ONLY_NOTIFICATION_TYPES } } : {};
+}
+
+/**
+ * Bildirishnomalar: ro'yxat, o'qilgan deb belgilash va kunlik eslatmalar (cron).
+ * Javob formati va to'lovlarni guruhlash `notifications-format`,
+ * eslatmalarni hisoblash `notifications-reminders` faylida.
+ */
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -41,123 +59,65 @@ export class NotificationsService {
   async getNotifications(
     dealershipId: string,
     query: GetNotificationsDto = {},
+    forStaff = false,
   ) {
     const { page, limit, skip } = parsePagination(query);
+    const where = { dealershipId, ...audienceWhere(forStaff) };
 
-    const [items, total] = await Promise.all([
+    const [items, total, unreadCount] = await Promise.all([
       this.prisma.notification.findMany({
-        where: { dealershipId },
-        orderBy: { sentAt: 'desc' },
+        where,
+        // P-11: bir xil `sent_at` da `id` hal qiladi — sahifalar orasida takror/yo'qolish yo'q.
+        orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),
 
-      this.prisma.notification.count({
-        where: { dealershipId },
-      }),
+      this.prisma.notification.count({ where }),
+
+      this.countUnread(dealershipId, forStaff),
     ]);
 
-    const formatted = items.map((n) => {
-      const dataObj = (n.data as any) || {};
-      const isRead = Boolean(n.readAt);
-      const isoCreatedAt =
-        n.sentAt instanceof Date
-          ? n.sentAt.toISOString()
-          : new Date(n.sentAt).toISOString();
+    const formatted = items.map(formatNotification);
 
-      return {
-        id: n.id,
-        dealership_id: n.dealershipId,
-        type: n.type,
-        title: n.title,
-        body: n.body,
-        message: n.body,
-        is_read: isRead,
-        read_at: n.readAt,
-        sale_id: dataObj.sale_id || null,
-        created_at: isoCreatedAt,
-        sent_at: isoCreatedAt,
-        data: n.data,
-      };
+    const result =
+      query.group === 'payments'
+        ? (() => {
+            const groupedResult = groupPaymentNotifications(formatted);
+            return buildPaginatedResult(
+              groupedResult,
+              groupedResult.length,
+              page,
+              limit,
+            );
+          })()
+        : buildPaginatedResult(formatted, total, page, limit);
+
+    // Qo'ng'iroqcha belgisi uchun: barcha o'qilmaganlar soni (faqat yuklangan sahifa emas).
+    return { ...result, meta: { ...result.meta, unread_count: unreadCount } };
+  }
+
+  /**
+   * GET /notifications/unread-count
+   * O'qilmagan bildirishnomalar soni — ro'yxatni yuklamasdan belgini yangilash uchun.
+   */
+  async getUnreadCount(dealershipId: string, forStaff = false) {
+    return { unread_count: await this.countUnread(dealershipId, forStaff) };
+  }
+
+  private countUnread(dealershipId: string, forStaff = false) {
+    return this.prisma.notification.count({
+      where: { dealershipId, readAt: null, ...audienceWhere(forStaff) },
     });
-
-    if (query.group === 'payments') {
-      const groupedResult: any[] = [];
-      const paymentGroups = new Map<string, any[]>();
-
-      for (const item of formatted) {
-        if (item.type === 'payment' && item.sale_id) {
-          const sentDate = item.sent_at ? new Date(item.sent_at) : new Date();
-          const dateStr = formatDateString(sentDate);
-          const key = `${item.sale_id}:${dateStr}`;
-          if (!paymentGroups.has(key)) {
-            paymentGroups.set(key, []);
-          }
-          paymentGroups.get(key)!.push(item);
-        }
-      }
-
-      const handledKeys = new Set<string>();
-
-      for (const item of formatted) {
-        if (item.type === 'payment' && item.sale_id) {
-          const sentDate = item.sent_at ? new Date(item.sent_at) : new Date();
-          const dateStr = formatDateString(sentDate);
-          const key = `${item.sale_id}:${dateStr}`;
-
-          if (handledKeys.has(key)) {
-            continue;
-          }
-          handledKeys.add(key);
-
-          const group = paymentGroups.get(key)!;
-          const totalAmount = group.reduce((sum, g) => {
-            const amt = Number(g.data?.amount) || 0;
-            return sum + amt;
-          }, 0);
-
-          const itemsList = group.map((g) => ({
-            id: g.data?.payment_id || g.id,
-            amount: Number(g.data?.amount) || 0,
-            date:
-              g.data?.date ||
-              (g.sent_at ? formatDateString(new Date(g.sent_at)) : ''),
-            created_at: g.created_at,
-            receipt_number: g.data?.receipt_number || '',
-          }));
-
-          groupedResult.push({
-            id: group[0].id,
-            type: 'payment_group',
-            sale_id: item.sale_id,
-            created_at: group[0].created_at,
-            count: group.length,
-            total: totalAmount,
-            items: itemsList,
-          });
-        } else {
-          groupedResult.push(item);
-        }
-      }
-
-      return buildPaginatedResult(
-        groupedResult,
-        groupedResult.length,
-        page,
-        limit,
-      );
-    }
-
-    return buildPaginatedResult(formatted, total, page, limit);
   }
 
   /**
    * 5.7. POST /notifications/:id/read
    * Bildirishnomani ochganda o'qilgan deb belgilash
    */
-  async markAsRead(dealershipId: string, id: string) {
+  async markAsRead(dealershipId: string, id: string, forStaff = false) {
     const notification = await this.prisma.notification.findFirst({
-      where: { id, dealershipId },
+      where: { id, dealershipId, ...audienceWhere(forStaff) },
     });
 
     if (!notification) {
@@ -183,9 +143,9 @@ export class NotificationsService {
    * POST /notifications/read-all
    * Barcha bildirishnomalarni o'qilgan deb belgilash
    */
-  async markAllAsRead(dealershipId: string) {
+  async markAllAsRead(dealershipId: string, forStaff = false) {
     const result = await this.prisma.notification.updateMany({
-      where: { dealershipId, readAt: null },
+      where: { dealershipId, readAt: null, ...audienceWhere(forStaff) },
       data: { readAt: new Date() },
     });
 
@@ -206,8 +166,15 @@ export class NotificationsService {
       const today = getTashkentToday();
       const currentTotalMinutes = hours * 60 + minutes;
 
+      // Bloklangan yoki obunasi tugagan dilerlarga eslatma yuborilmaydi.
       const dealerships = await this.prisma.dealership.findMany({
-        where: { reminderEnabled: true },
+        where: {
+          reminderEnabled: true,
+          isActive: true,
+          status: 'ACTIVE',
+          OR: [{ paidUntil: null }, { paidUntil: { gt: new Date() } }],
+        },
+        select: { id: true, reminderTime: true },
       });
 
       for (const dealer of dealerships) {
@@ -227,8 +194,11 @@ export class NotificationsService {
           this.remindedOn.set(dealer.id, today);
         }
       }
-    } catch (error: any) {
-      this.logger.error('Error in handleDailyReminders cron:', error.message);
+    } catch (error) {
+      this.logger.error(
+        'Error in handleDailyReminders cron:',
+        (error as Error).message,
+      );
     }
   }
 
@@ -236,183 +206,40 @@ export class NotificationsService {
    * Kunlik bildirishnomalarni hisoblash va dilerga yuborish
    */
   async processDealershipReminders(dealershipId: string, today: string) {
-    // 1. Dilerning faol sotuv shartnomalarini olish
-    const sales = await this.prisma.sale.findMany({
-      where: {
-        dealershipId,
-        status: 'ACTIVE',
+    return processDealershipReminders(
+      {
+        prisma: this.prisma,
+        summaryService: this.summaryService,
+        sendAndSaveNotification: this.sendAndSaveNotification.bind(this),
       },
-      include: {
-        car: true,
-        payments: true,
-        schedules: { orderBy: { number: 'asc' } },
-      },
-    });
-
-    const activeSalesWithSummary = sales.map((sale) => {
-      const summary = this.summaryService.calculateSaleSummary(
-        sale,
-        sale.payments,
-        today,
-      );
-      return { sale, summary };
-    });
-
-    const overdueList = activeSalesWithSummary.filter(
-      (s) => s.summary.overdue_amount > 0,
-    );
-    const dueTodayList = activeSalesWithSummary.filter((s) =>
-      s.summary.schedule.some(
-        (item) => isDateDueToday(item.due_date, today) && item.left > 0,
-      ),
-    );
-
-    // 2. Bitta kunlik umumiy push xabarnoma (har bir qarzdor uchun 100 ta push spam bormasligi uchun)
-    const summaryDedupeKey = `daily:push_summary:${dealershipId}:${today}`;
-    const existingPushSummary = await this.prisma.notification.findUnique({
-      where: { dedupeKey: summaryDedupeKey },
-    });
-
-    if (
-      !existingPushSummary &&
-      (overdueList.length > 0 || dueTodayList.length > 0)
-    ) {
-      const totalOverdue = overdueList.reduce(
-        (sum, s) => sum + s.summary.overdue_amount,
-        0,
-      );
-
-      let title = 'Kunlik eslatma';
-      const parts: string[] = [];
-
-      if (overdueList.length > 0) {
-        if (overdueList.length === 1) {
-          title = 'Kechikkan to‘lov';
-          parts.push(
-            `${overdueList[0].sale.buyerName} — ${formatMoney(totalOverdue)}, ${overdueList[0].summary.overdue_days} kun`,
-          );
-        } else {
-          title = `Kechikkan to‘lovlar: ${overdueList.length} ta mijoz`;
-          parts.push(`Jami qarzdorlik: ${formatMoney(totalOverdue)}`);
-        }
-      }
-
-      if (dueTodayList.length > 0) {
-        parts.push(`Bugun ${dueTodayList.length} ta mijoz to‘lov kuni`);
-      }
-
-      const body = parts.join('. ');
-      const pushData = {
-        type: 'daily_summary',
-        screen: 'notifications',
-        overdue_count: String(overdueList.length),
-        due_today_count: String(dueTodayList.length),
-      };
-
-      await this.sendAndSaveNotification(
-        dealershipId,
-        'general',
-        title,
-        body,
-        pushData,
-        summaryDedupeKey,
-      );
-    }
-
-    // 3. Ichki bildirishnomalar ro'yxatiga (qo'ng'iroqcha tarixi) individual saqlash
-    await this.processDailyOverdueReminders(
       dealershipId,
       today,
-      activeSalesWithSummary,
-    );
-    await this.processDailyDueReminders(
-      dealershipId,
-      today,
-      activeSalesWithSummary,
     );
   }
 
   /**
-   * Kechikkan to'lovlar bo'yicha push yuborish
-   * Har bir mijoz uchun kuniga 1 marta
+   * S-1: raqam ko'p xato PIN tufayli bloklandi — salon egasiga push (qurilma bo'lsa) va ilova ichidagi
+   * bildirishnoma (`type: login_locked`). Bitta blok uchun bitta yozuv (dedupe — blok tugash payti).
    */
-  private async processDailyOverdueReminders(
-    dealershipId: string,
-    today: string,
-    salesData: Array<{ sale: any; summary: any }>,
-  ) {
-    for (const { sale, summary } of salesData) {
-      if (summary.overdue_amount > 0) {
-        const dedupeKey = `daily:overdue:${dealershipId}:${sale.id}:${today}`;
-        const existing = await this.prisma.notification.findUnique({
-          where: { dedupeKey },
-        });
-
-        if (!existing) {
-          const title = 'Kechikkan to‘lov';
-          const body = `${sale.buyerName} — ${formatMoney(summary.overdue_amount)}, ${summary.overdue_days} kun`;
-          const pushData = {
-            type: 'overdue',
-            sale_id: String(sale.id),
-            screen: 'contract',
-          };
-
-          await this.sendAndSaveNotification(
-            dealershipId,
-            'overdue',
-            title,
-            body,
-            pushData,
-            dedupeKey,
-          );
-        }
-      }
-    }
+  async notifyLoginLocked(alert: LoginLockAlert) {
+    const { title, body } = loginLockAlertText(alert);
+    const who = alert.who.kind === 'owner' ? 'owner' : 'staff';
+    const until = new Date(alert.lockedUntil).getTime();
+    return this.sendAndSaveNotification(
+      alert.dealershipId,
+      'login_locked',
+      title,
+      body,
+      { type: 'login_locked', who },
+      `login_locked:${alert.dealershipId}:${who}:${until}`,
+      true,
+      'owner',
+    );
   }
 
   /**
-   * Bugun to'lashi kerak bo'lgan mijozlar bo'yicha push yuborish
-   * Har bir mijoz uchun kuniga 1 marta
-   */
-  private async processDailyDueReminders(
-    dealershipId: string,
-    today: string,
-    salesData: Array<{ sale: any; summary: any }>,
-  ) {
-    for (const { sale, summary } of salesData) {
-      for (const item of summary.schedule) {
-        if (isDateDueToday(item.due_date, today) && item.left > 0) {
-          const dedupeKey = `daily:due_today:${dealershipId}:${sale.id}:${today}`;
-          const existing = await this.prisma.notification.findUnique({
-            where: { dedupeKey },
-          });
-
-          if (!existing) {
-            const title = 'Bugungi to‘lov';
-            const body = `${sale.buyerName} — ${formatMoney(item.left)}`;
-            const pushData = {
-              type: 'due_today',
-              sale_id: String(sale.id),
-              screen: 'contract',
-            };
-
-            await this.sendAndSaveNotification(
-              dealershipId,
-              'due_today',
-              title,
-              body,
-              pushData,
-              dedupeKey,
-            );
-          }
-          break;
-        }
-      }
-    }
-  }
-
-  /**
-   * Push xabar yuborish va bildirishnomani DB ga saqlash
+   * Push xabar yuborish va bildirishnomani DB ga saqlash.
+   * `sendPush: false` — faqat ilovadagi ro'yxatga yoziladi (masalan, har bir qarzdor bo'yicha kunlik yozuv).
    */
   private async sendAndSaveNotification(
     dealershipId: string,
@@ -421,6 +248,8 @@ export class NotificationsService {
     body: string,
     data: Record<string, string>,
     dedupeKey?: string,
+    sendPush = true,
+    audience: 'all' | 'owner' = 'all',
   ) {
     const notificationId = crypto.randomUUID();
     const finalData = {
@@ -429,7 +258,11 @@ export class NotificationsService {
     };
 
     // 1. Dilerning barcha faol qurilma tokenlarini olish
-    const tokens = await this.devicesService.getDealershipTokens(dealershipId);
+    const tokens = !sendPush
+      ? []
+      : audience === 'owner'
+        ? await this.devicesService.getOwnerTokens(dealershipId)
+        : await this.devicesService.getDealershipTokens(dealershipId);
 
     // 2. Tokenlar mavjud bo'lsa, FCM orqali push yuborish
     if (tokens.length > 0) {

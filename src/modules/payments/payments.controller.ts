@@ -1,3 +1,6 @@
+import type { Actor } from '../../common/helpers/staff-access.helper.js';
+import { CurrentActor } from '../../common/decorators/staff-access.decorator.js';
+import { OwnerOnly } from '../../common/decorators/staff-access.decorator.js';
 import {
   Body,
   Controller,
@@ -78,6 +81,7 @@ export class PaymentsController {
     @Body() dto: CreatePaymentDto,
     @Headers('idempotency-key') idempotencyKey?: string,
     @Headers('x-device-token') callerDeviceToken?: string,
+    @CurrentActor() actor?: Actor,
   ) {
     return this.paymentsService.createPayment(
       dealershipId,
@@ -85,10 +89,12 @@ export class PaymentsController {
       dto,
       idempotencyKey,
       callerDeviceToken,
+      actor,
     );
   }
 
   @Roles('owner')
+  @OwnerOnly()
   @Post('payments/:id/void')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toʻlovni bekor qilish (Faqat owner)' })

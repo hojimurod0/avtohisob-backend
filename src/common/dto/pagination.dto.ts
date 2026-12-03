@@ -2,6 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
 
+/** Barcha sahifalangan ro'yxatlarda `limit` ning yuqori chegarasi (parsePagination ham shuni ishlatadi). */
+export const MAX_PAGE_LIMIT = 500;
+
+/** Qidiruv matnining eng uzun qiymati (juda uzun `q` bilan bazani band qilib bo'lmasin). */
+export const MAX_SEARCH_LENGTH = 100;
+
 export class PaginationQueryDto {
   @ApiPropertyOptional({
     example: 1,
@@ -23,7 +29,9 @@ export class PaginationQueryDto {
   @Type(() => Number)
   @IsInt({ message: 'limit butun son boʻlishi kerak' })
   @Min(1, { message: 'limit kamida 1 boʻlishi kerak' })
-  @Max(500, { message: 'limit koʻpi bilan 500 boʻlishi kerak' })
+  @Max(MAX_PAGE_LIMIT, {
+    message: `limit koʻpi bilan ${MAX_PAGE_LIMIT} boʻlishi kerak`,
+  })
   limit?: number = 50;
 }
 

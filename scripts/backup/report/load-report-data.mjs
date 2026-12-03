@@ -16,30 +16,36 @@ const group = (rows, key) => {
   return map;
 };
 
+// Har bir so'rov faqat bitta dilerning ($1) ma'lumotini oladi: bir serverda bir nechta avtosalon bor,
+// hisobot esa shu salonning o'z chatiga boradi — boshqa salon ma'lumoti aralashmasligi shart.
 const QUERIES = {
-  dealer: 'SELECT name FROM dealerships ORDER BY created_at LIMIT 1',
+  dealer: 'SELECT name FROM dealerships WHERE id = $1',
   cars: `SELECT id, model, year, plate, status, price, seller_name, seller_phone,
                 to_char(created_at, 'YYYY-MM-DD') AS created_at
-           FROM cars WHERE deleted_at IS NULL`,
+           FROM cars WHERE dealership_id = $1 AND deleted_at IS NULL`,
   sales: `SELECT id, car_id, buyer_name, buyer_phone, type, status, currency, price, down_payment,
                  actual_down_payment, months, note,
                  to_char(sale_date, 'YYYY-MM-DD') AS sale_date,
                  to_char(first_due_date, 'YYYY-MM-DD') AS first_due_date
-            FROM sales`,
+            FROM sales WHERE dealership_id = $1`,
   payments: `SELECT sale_id, receipt_number, kind, method, amount, contract_amount, currency, is_voided,
                     void_reason, note, to_char(date, 'YYYY-MM-DD') AS date
-               FROM payments`,
-  schedules: `SELECT sale_id, amount, to_char(due_date, 'YYYY-MM-DD') AS due_date
-                FROM sale_schedules ORDER BY sale_id, number`,
+               FROM payments WHERE dealership_id = $1`,
+  schedules: `SELECT ss.sale_id, ss.amount, to_char(ss.due_date, 'YYYY-MM-DD') AS due_date
+                FROM sale_schedules ss JOIN sales s ON s.id = ss.sale_id
+               WHERE s.dealership_id = $1
+               ORDER BY ss.sale_id, ss.number`,
 };
 
-async function fetchRows(connectionString) {
+async function fetchRows(connectionString, dealershipId) {
   const client = new pg.Client({ connectionString });
   await client.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const rows = {};
-    for (const [key, sql] of Object.entries(QUERIES)) rows[key] = (await client.query(sql)).rows;
+    for (const [key, sql] of Object.entries(QUERIES)) {
+      rows[key] = (await client.query(sql, [dealershipId])).rows;
+    }
     await client.query('COMMIT');
     return rows;
   } finally {
@@ -47,8 +53,11 @@ async function fetchRows(connectionString) {
   }
 }
 
-export async function loadReportData(connectionString) {
-  const rows = await fetchRows(connectionString);
+/** Bitta dilerning hisobot ma'lumotlari. `dealershipId` majburiy — diler topilmasa xato. */
+export async function loadReportData(connectionString, dealershipId) {
+  if (!dealershipId) throw new Error('loadReportData: dealershipId (REPORT_DEALERSHIP_ID) majburiy');
+  const rows = await fetchRows(connectionString, dealershipId);
+  if (!rows.dealer[0]) throw new Error(`Diler topilmadi: ${dealershipId}`);
   const today = getTashkentToday();
   const summaries = new SaleSummaryService();
   const paymentsBySale = group(rows.payments, 'sale_id');

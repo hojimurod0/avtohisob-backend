@@ -14,6 +14,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentDealershipId } from '../../common/decorators/current-dealership.decorator.js';
+import { CurrentUser } from '../../common/decorators/staff-access.decorator.js';
+import {
+  isStaffUser,
+  type AuthUser,
+} from '../../common/helpers/staff-access.helper.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { OptionalJwtAuthGuard } from '../../common/guards/optional-jwt-auth.guard.js';
 import { DevicesService } from './devices.service.js';
@@ -37,8 +42,11 @@ export class DevicesController {
   async register(
     @CurrentDealershipId() dealershipId: string,
     @Body() dto: RegisterDeviceDto,
+    @CurrentUser() user?: AuthUser,
   ) {
-    return this.devicesService.registerDevice(dealershipId, dto);
+    // S-9: qurilma kimniki — faqat tokendan (xodim → staff id, egasi → null).
+    const staffId = isStaffUser(user) ? (user?.userId ?? null) : null;
+    return this.devicesService.registerDevice(dealershipId, dto, staffId);
   }
 
   @UseGuards(OptionalJwtAuthGuard)

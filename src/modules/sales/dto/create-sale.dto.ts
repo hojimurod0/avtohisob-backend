@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsCalendarDate } from '../../../common/decorators/calendar-date.decorator.js';
 import {
   IsArray,
   IsBoolean,
@@ -24,6 +25,7 @@ export class ScheduleRowDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'Sana formati YYYY-MM-DD bo‘lishi kerak',
   })
+  @IsCalendarDate()
   due_date!: string;
 
   @ApiProperty({ example: 8000, description: 'Oylik toʻlov summasi' })
@@ -86,6 +88,7 @@ export class CreateSaleDto {
   })
   @IsNotEmpty({ message: 'Sotuv sanasi kiritilishi shart' })
   @IsString()
+  @IsCalendarDate()
   sale_date!: string;
 
   @ApiProperty({ example: 15000, description: 'Mashina narxi ($)' })
@@ -129,6 +132,7 @@ export class CreateSaleDto {
   })
   @IsOptional()
   @IsString()
+  @IsCalendarDate({ allowEmpty: true })
   first_due_date?: string;
 
   @ApiProperty({ example: '', description: 'Qaydlar', required: false })

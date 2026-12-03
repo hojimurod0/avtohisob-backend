@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Dealership, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizePhone } from '../../common/helpers/format.helper.js';
 import { UpdateSettingsDto } from './dto/update-settings.dto.js';
@@ -7,7 +8,7 @@ import { UpdateSettingsDto } from './dto/update-settings.dto.js';
 export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private formatSettings(dealership: any) {
+  private formatSettings(dealership: Dealership) {
     return {
       dealership_name: dealership.name,
       accountant_phone: dealership.accountantPhone || '',
@@ -33,7 +34,7 @@ export class SettingsService {
   }
 
   async updateSettings(dealershipId: string, dto: UpdateSettingsDto) {
-    const data: any = {};
+    const data: Prisma.DealershipUpdateInput = {};
 
     if (dto.dealership_name !== undefined) data.name = dto.dealership_name;
 

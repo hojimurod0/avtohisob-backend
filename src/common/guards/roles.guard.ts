@@ -6,6 +6,10 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../decorators/roles.decorator.js';
+import {
+  forbiddenForStaff,
+  isStaffUser,
+} from '../helpers/staff-access.helper.js';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -36,6 +40,7 @@ export class RolesGuard implements CanActivate {
       .includes(userRoleStr);
 
     if (!hasRole) {
+      if (isStaffUser(user)) throw forbiddenForStaff();
       throw new ForbiddenException({
         code: 'ACCESS_DENIED',
         message: 'Ushbu amalni bajarish uchun ruxsat yoʻq',

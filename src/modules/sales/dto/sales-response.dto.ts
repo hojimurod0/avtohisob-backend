@@ -13,6 +13,17 @@ export class SaleCarShortDto {
 
   @ApiProperty({ example: '01A777AA' })
   plate!: string;
+
+  @ApiProperty({ example: 'Oq', description: 'Rangi (eski mashinalarda "")' })
+  color!: string;
+
+  @ApiProperty({
+    example: 120000,
+    nullable: true,
+    type: Number,
+    description: 'Probeg, km (kiritilmagan boʻlsa null)',
+  })
+  mileage!: number | null;
 }
 
 export class SaleSummaryItemDto {

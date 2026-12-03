@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { IsMoney } from '../../../common/decorators/money.decorator.js';
+import { IsCarColor, IsCarMileage } from './car-details.decorators.js';
 
 export class UpdateCarDto {
   @ApiPropertyOptional({ example: 'Kia K5 GT-Line' })
@@ -79,4 +80,10 @@ export class UpdateCarDto {
   @IsString()
   @MaxLength(14, { message: 'JShShIR 14 belgidan oshmasligi kerak' })
   seller_pinfl?: string;
+
+  @IsCarColor()
+  color?: string;
+
+  @IsCarMileage()
+  mileage?: number | null;
 }

@@ -1,9 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-} from 'class-validator';
+import { IsCalendarDate } from '../../../common/decorators/calendar-date.decorator.js';
+import { Transform } from 'class-transformer';
+import { IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { IsMoney } from '../../../common/decorators/money.decorator.js';
 
 export class CreatePaymentDto {
@@ -18,6 +16,7 @@ export class CreatePaymentDto {
   })
   @IsNotEmpty({ message: 'Sana kiritilishi shart' })
   @IsString()
+  @IsCalendarDate()
   date!: string;
 
   @ApiProperty({
@@ -28,7 +27,12 @@ export class CreatePaymentDto {
     required: false,
   })
   @IsOptional()
-  @IsString()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsIn(['cash', 'card', 'transfer'], {
+    message: 'Toʻlov usuli cash, card yoki transfer boʻlishi kerak',
+  })
   method?: 'cash' | 'card' | 'transfer';
 
   @ApiProperty({ example: '', description: 'Izoh', required: false })

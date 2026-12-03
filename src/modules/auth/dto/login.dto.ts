@@ -1,5 +1,11 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, Matches } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 export class LoginDto {
   @ApiProperty({
@@ -22,4 +28,14 @@ export class LoginDto {
     message: 'Parol aynan 4 xonali raqam (PIN) boʻlishi kerak',
   })
   password!: string;
+
+  @ApiPropertyOptional({
+    description:
+      "Shu qurilmada saqlangan refresh token (bo'lsa). Amaldagi token shu raqam akkauntiniki bo'lsa, " +
+      "qurilma ishonchli: begona urinishlar tufayli raqam bloklangan bo'lsa ham kira oladi (S-1).",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  refresh_token?: string;
 }

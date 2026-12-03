@@ -1,3 +1,4 @@
+import { MAX_PAGE_LIMIT } from '../dto/pagination.dto.js';
 import {
   PaginatedResponse,
   PaginationMeta,
@@ -11,14 +12,14 @@ export interface ParsedPagination {
 
 /**
  * Sahifalash parametrlarini xavfsiz hisoblash
- * Standart: page >= 1, 1 <= limit <= 100 (default: 50)
+ * Standart: page >= 1, 1 <= limit <= MAX_PAGE_LIMIT (500), odatiy 50
  */
 export function parsePagination(query?: {
   page?: number | string;
   limit?: number | string;
 }): ParsedPagination {
   const page = Math.max(1, Number(query?.page) || 1);
-  const limit = Math.max(1, Math.min(500, Number(query?.limit) || 50));
+  const limit = Math.max(1, Math.min(MAX_PAGE_LIMIT, Number(query?.limit) || 50));
   const skip = (page - 1) * limit;
 
   return { page, limit, skip };

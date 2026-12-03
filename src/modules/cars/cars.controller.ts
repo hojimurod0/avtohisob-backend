@@ -1,4 +1,9 @@
 import {
+  CurrentActor,
+  OwnerOnly,
+} from '../../common/decorators/staff-access.decorator.js';
+import type { Actor } from '../../common/helpers/staff-access.helper.js';
+import {
   Body,
   Controller,
   Delete,
@@ -23,10 +28,12 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import type { UploadedImage } from '../../common/services/passport-storage.service.js';
 import { CarsService } from './cars.service.js';
 import { CreateCarDto } from './dto/create-car.dto.js';
 import { UpdateCarDto } from './dto/update-car.dto.js';
 import { GetCarsDto } from './dto/get-cars.dto.js';
+import { GetExpensesDto } from './dto/get-expenses.dto.js';
 import { CreateExpenseDto } from './dto/create-expense.dto.js';
 import { PaginatedCarsResponseDto } from './dto/cars-response.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
@@ -76,8 +83,9 @@ export class CarsController {
   async createCar(
     @CurrentDealershipId() dealershipId: string,
     @Body() dto: CreateCarDto,
+    @CurrentActor() actor?: Actor,
   ) {
-    return this.carsService.createCar(dealershipId, dto);
+    return this.carsService.createCar(dealershipId, dto, actor);
   }
 
   @Put('cars/:id')
@@ -87,11 +95,13 @@ export class CarsController {
     @CurrentDealershipId() dealershipId: string,
     @Param('id') id: string,
     @Body() dto: UpdateCarDto,
+    @CurrentActor() actor?: Actor,
   ) {
-    return this.carsService.updateCar(dealershipId, id, dto);
+    return this.carsService.updateCar(dealershipId, id, dto, actor);
   }
 
   @Roles('owner')
+  @OwnerOnly()
   @Delete('cars/:id')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mashinani oʻchirish (faqat stock va owner)' })
@@ -111,6 +121,19 @@ export class CarsController {
     return this.carsService.getExpenses(dealershipId, id);
   }
 
+  @Get('expenses')
+  @ApiOperation({
+    summary: 'Bir nechta mashina xarajatlari (bitta soʻrovda)',
+    description:
+      '?car_ids=a,b,c — koʻpi bilan 200 ta. Boshqa diler yoki oʻchirilgan mashinalar xarajati qaytmaydi.',
+  })
+  async getExpensesForCars(
+    @CurrentDealershipId() dealershipId: string,
+    @Query() query: GetExpensesDto,
+  ) {
+    return this.carsService.getExpensesForCars(dealershipId, query.car_ids);
+  }
+
   @Post('cars/:id/expenses')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -126,6 +149,7 @@ export class CarsController {
     return this.carsService.addExpense(dealershipId, id, dto);
   }
 
+  @OwnerOnly()
   @Delete('expenses/:expenseId')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Xarajatni oʻchirish' })
@@ -161,7 +185,7 @@ export class CarsController {
   async uploadPassportPhoto(
     @CurrentDealershipId() dealershipId: string,
     @Param('id') id: string,
-    @UploadedFile() file?: any,
+    @UploadedFile() file?: UploadedImage,
   ) {
     return this.carsService.uploadSellerPassportPhoto(
       dealershipId,
@@ -217,7 +241,7 @@ export class CarsController {
   async uploadPassportPhotoBack(
     @CurrentDealershipId() dealershipId: string,
     @Param('id') id: string,
-    @UploadedFile() file?: any,
+    @UploadedFile() file?: UploadedImage,
   ) {
     return this.carsService.uploadSellerPassportPhoto(
       dealershipId,

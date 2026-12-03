@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsCalendarDate } from '../../../common/decorators/calendar-date.decorator.js';
 import {
   IsInt,
   IsNotEmpty,
@@ -15,6 +16,7 @@ export class CreateOverheadDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'Sana YYYY-MM-DD formatida bo‘lishi kerak',
   })
+  @IsCalendarDate()
   date!: string;
 
   @ApiProperty({ example: 'Ijara', description: 'Xarajat turi' })

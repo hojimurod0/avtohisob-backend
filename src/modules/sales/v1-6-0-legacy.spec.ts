@@ -34,7 +34,8 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         findFirst: vi.fn(),
         // To'lov tranzaksiyasi qulf ostida shartnomani qayta o'qiydi
         findUniqueOrThrow: vi.fn(() => mockPrisma.sale.findFirst()),
-        findMany: vi.fn(),
+        // Avvalgi sotuvning dublikat tekshiruvi: odatda dublikat yo'q
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(),
         update: vi.fn(),
       },
@@ -65,6 +66,7 @@ describe('v1.6.0 "Avvalgi mashinalar" (Legacy / Arxiv) Testlari', () => {
         findMany: vi.fn().mockResolvedValue([{ token: 'tok-1' }]),
       },
       $queryRaw: vi.fn().mockResolvedValue([]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
       carExpense: { groupBy: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb: any) => cb(mockPrisma)),
     };
