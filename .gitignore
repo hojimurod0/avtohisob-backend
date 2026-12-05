@@ -59,3 +59,8 @@ id_*
 
 # Zaxira ko'ruvchi (viewer) yig'ilgan fayli — build.mjs bilan hosil qilinadi
 scripts/backup/viewer/dist/
+
+# Deploy holati (serverda)
+/dist.prev/
+.deployed-sha
+.deploy.lock

@@ -42,10 +42,15 @@ export class AppConfigService {
     const host = process.env.HOST?.trim() || (isProd ? '127.0.0.1' : '0.0.0.0');
     const rawAllowedOrigins = process.env.ALLOWED_ORIGINS?.trim();
 
+    // Production'da ALLOWED_ORIGINS berilmasa begona saytlarga ruxsat YO'Q (bo'sh ro'yxat). Veb va admin bitta
+    // manzilda (nginx) bo'lgani uchun ularga CORS kerak emas. Hammaga ochish faqat aniq `*` bilan.
     const allowedOrigins =
-      rawAllowedOrigins && rawAllowedOrigins !== '*'
-        ? rawAllowedOrigins.split(',').map((origin) => origin.trim())
-        : '*';
+      rawAllowedOrigins === '*' || (!rawAllowedOrigins && !isProd)
+        ? '*'
+        : (rawAllowedOrigins ?? '')
+            .split(',')
+            .map((origin) => origin.trim())
+            .filter(Boolean);
 
     const rawAppUrl = (process.env.APP_URL || process.env.DOMAIN)?.trim();
     const appUrl = rawAppUrl
@@ -66,6 +71,10 @@ export class AppConfigService {
     };
 
     // 2. Database Configuration
+    // Production'da zaxira manzil yo'q: DATABASE_URL unutilsa server boshqa bazaga ulanib qolmasin.
+    if (isProd && !process.env.DATABASE_URL?.trim()) {
+      throw new Error('DATABASE_URL berilmagan — .env faylini tekshiring');
+    }
     const dbUrl =
       process.env.DATABASE_URL?.trim() ||
       'postgresql://postgres:postgres@localhost:5432/avto_hisob_db?schema=public';

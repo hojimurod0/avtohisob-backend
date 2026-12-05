@@ -1,85 +1,112 @@
-name: AvtoHisob backend Production CI/CD
+name: AvtoHisob backend CI/CD
 
-# Serverga faqat `production` branch chiqadi. `test` va ishchi branchlarda faqat build + testlar.
+# Serverga FAQAT `production` branch chiqadi. PR (production ga) — faqat tekshiruv.
 on:
   push:
-    branches:
-      - production
-      - test
-      - abdulboriy-mahamatjanov
+    branches: [production]
   pull_request:
-    branches:
-      - production
+    branches: [production]
+  workflow_dispatch:
 
-concurrency:
-  group: avtohisob-production-deployment
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
-  # 1-BOSQICH: CI (Continuous Integration)
-  build-and-test:
-    name: Build & Code Verification
+  test:
+    name: Tekshiruv (lint, test, build, migratsiya, e2e)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: avtohisob_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci -d avtohisob_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://ci:ci_only_password@localhost:5432/avtohisob_ci?schema=public
 
     steps:
-      - name: Repozitoriyani yuklab olish (Checkout)
-        uses: actions/checkout@v4
-
-      - name: pnpm paket boshqaruvchisini sozlash
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - name: Node.js muhitini o'rnatish
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'pnpm'
+          cache: pnpm
 
-      - name: Bog'liqliklarni o'rnatish (pnpm install)
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run prisma:generate
+      - run: pnpm run lint
+      - run: pnpm exec tsc -p tsconfig.json --noEmit
+      - run: pnpm test
+      - run: pnpm run build
+      - name: Zaif kutubxonalar (critical bo'lsa to'xtaydi)
+        run: pnpm audit --prod --audit-level critical
+      - name: Migratsiyalar bo'sh bazaga qo'llanadi
+        run: pnpm run prisma:deploy
+      - name: Haqiqiy server ustida e2e (xavfsizlik, salonlar ajratilishi)
+        env:
+          # Faqat CI uchun, haqiqiy sir emas.
+          NODE_ENV: production
+          PORT: '4555'
+          JWT_ACCESS_TOKEN_SECRET_KEY: ci-only-access-secret-0000000000000000000000
+          JWT_REFRESH_TOKEN_SECRET_KEY: ci-only-refresh-secret-111111111111111111111
+          ALLOW_REGISTRATION: 'true'
+          THROTTLE_LIMIT: '100000'
+          UPLOAD_DIR: ${{ runner.temp }}/uploads
+        run: |
+          mkdir -p "$UPLOAD_DIR"
+          node dist/main.js > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4555/health >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:4555/health || { cat server.log; exit 1; }
+          E2E_BASE_URL=http://127.0.0.1:4555/api/v1 pnpm exec vitest run --config vitest.e2e.config.ts test/security.e2e-spec.ts \
+            || { tail -n 100 server.log; exit 1; }
 
-      - name: Prisma Client generatsiya qilish
-        run: pnpm run prisma:generate
-
-      - name: Loyihani build qilish (nest build)
-        run: pnpm run build
-
-      - name: Unit testlar (vitest)
-        run: pnpm test
-
-  # 2-BOSQICH: CD (Continuous Deployment)
   deploy:
-    name: Deploy to Production Server
-    needs: build-and-test
+    name: Serverga deploy
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
+    timeout-minutes: 15
+    # Ishlayotgan deploy yarmida uzilmaydi — keyingisi navbat kutadi.
+    concurrency:
+      group: avtohisob-backend-production
+      cancel-in-progress: false
+
+    env:
+      SSH_HOST: ${{ secrets.SERVER_HOST }}
+      SSH_USER: ${{ secrets.SERVER_USER }}
+      SSH_PORT: ${{ secrets.SERVER_PORT || '22' }}
+      APP_PATH: ${{ secrets.PROJECT_PATH || '/var/www/avtohisob/backend' }}
 
     steps:
-      - name: SSH orqali serverga ulanish va avtomatik yangilash
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          password: ${{ secrets.SERVER_PASSWORD }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
-          script_stop: true
-          script: |
-            echo ">> [DEPLOY] Serverda AvtoHisob Backend avtomatik yangilanishi boshlandi..."
-            cd ${{ secrets.PROJECT_PATH }}
-            # Server kodi doim origin/production bilan aynan bir xil (.env va storage/ git'da yo'q — tegilmaydi).
-            git fetch origin production
-            git checkout -B production origin/production
-            git reset --hard origin/production
-            pnpm install --frozen-lockfile
-            pnpm run prisma:generate
-            # Migratsiyadan oldin zaxira (I-1): sozlangan bo'lsa majburiy, xato bersa deploy to'xtaydi.
-            if [ -f /etc/avtohisob/backup.env ]; then BACKUP_ENV_FILE=/etc/avtohisob/backup.env bash scripts/backup/db-backup.sh; else echo ">> [DEPLOY] OGOHLANTIRISH: backup.env yo'q — zaxirasiz migratsiya"; fi
-            pnpm run prisma:deploy
-            pnpm run build
-            pm2 startOrReload ecosystem.config.cjs --env production
-            pm2 save
-            sleep 5
-            curl -fsS http://127.0.0.1:4000/health > /dev/null || { echo ">> [DEPLOY] XATO: /health javob bermadi"; pm2 logs --lines 50 --nostream; exit 1; }
-            echo ">> [DEPLOY] AvtoHisob Backend muvaffaqiyatli ishga tushirildi!"
+      - name: SSH kalit
+        env:
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "::error::SERVER_HOST, SERVER_USER, SERVER_SSH_KEY secretlari kiritilmagan (Settings → Secrets → Actions)"; exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else ssh-keyscan -p "$SSH_PORT" -T 20 "$SSH_HOST" > ~/.ssh/known_hosts; fi
+
+      - name: Deploy
+        run: |
+          ssh -i ~/.ssh/deploy -p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "$SSH_USER@$SSH_HOST" "bash -s -- '$APP_PATH' '$GITHUB_SHA'" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          git fetch --prune origin production
+          # Server kodi doim GitHub'dagi bilan bir xil (.env, storage/, logs/ gitda yo'q — tegilmaydi).
+          git checkout -f -B production "$2"
+          exec bash scripts/deploy/deploy.sh </dev/null
+          REMOTE

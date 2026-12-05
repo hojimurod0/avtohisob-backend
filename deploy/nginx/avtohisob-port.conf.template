@@ -1,0 +1,62 @@
+# AvtoHisob: sertifikatsiz sinov varianti — alohida portda HTTP. Veb (/), admin (/admin/), API (/api/).
+# Alohida server bloki: serverdagi boshqa saytlarning (80/443) sozlamasiga tegmaydi.
+# DIQQAT: HTTP shifrlanmagan — haqiqiy mijoz ma'lumoti kiritishdan oldin HTTPS ga o'ting.
+# Qo'lda tahrirlamang — scripts/deploy/render-nginx.sh bilan qayta yarating.
+server {
+    listen __PUBLIC_PORT__;
+    server_name _;
+
+    server_tokens off;
+    absolute_redirect off;
+    client_max_body_size 10m;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    gzip on;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    root __BASE_DIR__/web/current;
+    index index.html;
+
+    # ---------- Backend ----------
+    location /api/ {
+        proxy_pass http://127.0.0.1:__API_PORT__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
+        proxy_connect_timeout 15s;
+        proxy_read_timeout 120s;
+    }
+    location = /health {
+        proxy_pass http://127.0.0.1:__API_PORT__;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    # ---------- Admin panel ----------
+    location = /admin { return 301 /admin/; }
+    location ^~ /admin/assets/ {
+        root __BASE_DIR__/admin/current;
+        expires 1y;
+        try_files $uri =404;
+    }
+    location ^~ /admin/ {
+        root __BASE_DIR__/admin/current;
+        expires -1;
+        try_files $uri /admin/index.html;
+    }
+
+    # ---------- Veb ----------
+    location /assets/ { expires 1y;  try_files $uri =404; }
+    location /fonts/  { expires 30d; try_files $uri =404; }
+    location = /sw.js      { expires -1; }
+    location = /index.html { expires -1; }
+    # Mijozga ochiq qarz havolasi /q/<token> — alohida yengil sahifa; token logga yozilmaydi.
+    location /q/ { access_log off; expires -1; try_files /q.html =404; }
+    location / { expires -1; try_files $uri /index.html; }
+}
