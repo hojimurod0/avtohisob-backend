@@ -89,7 +89,9 @@ async function register(label: string): Promise<Salon> {
   return { id: d.dealership_id, token: d.access_token, refresh: d.refresh_token, name };
 }
 
-async function newCar(s: Salon, plate = '01A' + uniq().slice(0, 3) + 'AA') {
+// Davlat raqami takrorlanmasin: vaqtdan olingan raqam bir salonda ketma-ket qo'shilganda to'qnashardi.
+let plateSeq = 100;
+async function newCar(s: Salon, plate = '01A' + String(plateSeq++) + 'AA') {
   return ok(await api('POST', '/cars', { token: s.token, body: { model: 'Cobalt', year: 2022, plate, price: 12000 } }), 'car');
 }
 
