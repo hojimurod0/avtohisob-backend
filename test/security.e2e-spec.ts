@@ -70,23 +70,32 @@ function ok(r: Res, what: string) {
 
 /** Toshkent bo'yicha bugungi sana (YYYY-MM-DD). */
 const today = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
-const uniq = () => String(Date.now()).slice(-5) + String(Math.floor(Math.random() * 100)).padStart(2, '0');
+/**
+ * 7 xonali yagona son: bitta ishga tushirish ichida hisoblagich tufayli HECH QACHON takrorlanmaydi, ishga tushirishlar
+ * orasida esa tasodifiy boshlang'ich siljish (shu bazada qayta yurgizish ham to'qnashmaydi).
+ * Avval `Date.now()` ning oxirgi 5 raqami + 0–99 tasodif edi: bir millisekundda chaqirilgan 12 ta parallel `phone()`
+ * faqat 100 variantdan tanlardi (~50% to'qnashuv) → telefon takrorlanib 409 PHONE_ALREADY_EXISTS (CI'da beqaror test).
+ */
+const UNIQ_BASE = Math.floor(Math.random() * 10_000_000);
+let uniqSeq = 0;
+const uniq = () => String((UNIQ_BASE + uniqSeq++) % 10_000_000).padStart(7, '0');
 const phone = () => '+99890' + uniq();
 
 /** Haqiqiy JPEG sarlavhasi (magic bytes) + ixtiyoriy dum. */
 const JPEG = (tail = '') => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]), Buffer.from(tail)]);
 
-type Salon = { id: string; token: string; refresh: string; name: string };
+type Salon = { id: string; token: string; refresh: string; name: string; phone: string };
 
 async function register(label: string): Promise<Salon> {
   const name = `X ${label} ${uniq()}`;
+  const p = phone();
   const d = ok(
     await api('POST', '/auth/register', {
-      body: { name: 'Egasi ' + label, phone: phone(), password: '1234', dealership_name: name },
+      body: { name: 'Egasi ' + label, phone: p, password: '1234', dealership_name: name },
     }),
     'register',
   );
-  return { id: d.dealership_id, token: d.access_token, refresh: d.refresh_token, name };
+  return { id: d.dealership_id, token: d.access_token, refresh: d.refresh_token, name, phone: p };
 }
 
 // Davlat raqami takrorlanmasin: vaqtdan olingan raqam bir salonda ketma-ket qo'shilganda to'qnashardi.
@@ -546,12 +555,32 @@ describe.skipIf(!BASE)('S · xodimlar v3: cheklovsiz qo‘shish, o‘chirish, in
     const blocked = ok(await addStaff(S, 'Bloklangan'), 'c');
     ok(await api('PATCH', `/staff/${blocked.id}`, { token: S.token, body: { is_active: false } }), 'block');
 
-    const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => addStaff(S, `Parallel ${i}`)));
-    expect(rs.map((r) => r.status)).toEqual(Array(12).fill(201));
+    const phones = Array.from({ length: 12 }, () => phone());
+    expect(new Set(phones).size).toBe(12);
+    const rs = await Promise.all(phones.map((p, i) => addStaff(S, `Parallel ${i}`, p)));
+    // Xato bo'lsa status bilan birga javob matni ham ko'rinsin (CI logida sababni darhol ko'rish uchun).
+    expect(rs.map((r) => (r.status === 201 ? 201 : `${r.status} ${r.text.slice(0, 200)}`))).toEqual(Array(12).fill(201));
     expect(await activeCount(S)).toBe(22);
 
     ok(await api('PATCH', `/staff/${blocked.id}`, { token: S.token, body: { is_active: true } }), 'unblock');
     expect(await activeCount(S)).toBe(23);
+  }, 60_000);
+
+  it('bir xil telefon bilan 6 ta parallel qo‘shish → faqat bittasi 201, qolganlari 409 PHONE_ALREADY_EXISTS; egasining telefoni — 409', async () => {
+    const O = await register('SP');
+    const p = phone();
+    const rs = await Promise.all(Array.from({ length: 6 }, (_, i) => addStaff(O, `Bir xil ${i}`, p)));
+    expect(rs.filter((r) => r.status === 201)).toHaveLength(1);
+    for (const r of rs.filter((x) => x.status !== 201)) {
+      expect(r.status).toBe(409);
+      expect(r.text).toContain('PHONE_ALREADY_EXISTS');
+    }
+    const list: any[] = ok(await api('GET', '/staff', { token: O.token }), 'list');
+    expect(list.filter((x) => x.phone === p)).toHaveLength(1);
+
+    const r = await addStaff(O, 'Egasi telefoni', O.phone);
+    expect(r.status).toBe(409);
+    expect(r.text).toContain('PHONE_ALREADY_EXISTS');
   }, 60_000);
 
   it('egasi xodimni tahrirlaydi va o‘chiradi: sessiya yopiladi, telefon bo‘shaydi, tarixdagi ism qoladi; begona salon — 404; xodim — 403', async () => {
