@@ -128,3 +128,34 @@ export async function loadReportData(connectionString, dealershipId) {
 
   return { today, dealerName: rows.dealer[0]?.name ?? '', cars, sales, payments };
 }
+
+/**
+ * Barcha salonlar bitta hisobotda (platforma egasi uchun). Har yozuvga `salon` (salon nomi) qo'shiladi,
+ * `salons` — salon bo'yicha alohida ma'lumot ("Salonlar" varag'i uchun).
+ */
+export async function loadAllReportData(connectionString) {
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  let dealers;
+  try {
+    dealers = (await client.query('SELECT id, name FROM dealerships ORDER BY name, id')).rows;
+  } finally {
+    await client.end();
+  }
+  const salons = [];
+  for (const d of dealers) {
+    const data = await loadReportData(connectionString, d.id);
+    const salon = d.name || d.id;
+    for (const list of [data.cars, data.sales, data.payments]) for (const row of list) row.salon = salon;
+    salons.push({ name: salon, ...data });
+  }
+  return {
+    today: getTashkentToday(),
+    dealerName: `Barcha salonlar (${salons.length})`,
+    multi: true,
+    salons,
+    cars: salons.flatMap((s) => s.cars),
+    sales: salons.flatMap((s) => s.sales),
+    payments: salons.flatMap((s) => s.payments),
+  };
+}

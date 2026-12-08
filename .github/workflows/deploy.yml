@@ -33,9 +33,9 @@ jobs:
       DATABASE_URL: postgresql://ci:ci_only_password@localhost:5432/avtohisob_ci?schema=public
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -68,12 +68,16 @@ jobs:
           E2E_BASE_URL=http://127.0.0.1:4555/api/v1 pnpm exec vitest run --config vitest.e2e.config.ts test/security.e2e-spec.ts \
             || { tail -n 100 server.log; exit 1; }
 
+
   deploy:
     name: Serverga deploy
     needs: test
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://avto-hisob.uz/health
     # Ishlayotgan deploy yarmida uzilmaydi — keyingisi navbat kutadi.
     concurrency:
       group: avtohisob-backend-production
@@ -83,30 +87,45 @@ jobs:
       SSH_HOST: ${{ secrets.SERVER_HOST }}
       SSH_USER: ${{ secrets.SERVER_USER }}
       SSH_PORT: ${{ secrets.SERVER_PORT || '22' }}
-      APP_PATH: ${{ secrets.PROJECT_PATH || '/var/www/avtohisob/backend' }}
 
     steps:
+      # Kalit faqat `production` environment'ida (faqat production branch'dan ochiladi).
+      # Serverda bu kalit "darvoza" (scripts/deploy/ci-gate.sh) bilan cheklangan: shell bermaydi.
       - name: SSH kalit
         env:
           SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
         run: |
-          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
-            echo "::error::SERVER_HOST, SERVER_USER, SERVER_SSH_KEY secretlari kiritilmagan (Settings → Secrets → Actions)"; exit 1
-          fi
+          for v in SSH_HOST SSH_USER SSH_KEY KNOWN_HOSTS; do
+            [ -n "${!v}" ] || { echo "::error::production environment'ida secret yo'q: $v"; exit 1; }
+          done
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else ssh-keyscan -p "$SSH_PORT" -T 20 "$SSH_HOST" > ~/.ssh/known_hosts; fi
+          # Server barmoq izi oldindan ma'lum — ssh-keyscan (MITM xavfi) ishlatilmaydi.
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          echo "SSH=ssh -i $HOME/.ssh/deploy -p $SSH_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 $SSH_USER@$SSH_HOST" >> "$GITHUB_ENV"
 
+      # Server: production'dagi commit'ni tekshiradi → build → zaxira → migratsiya → PM2 → /health.
+      # Xato bo'lsa oldingi versiyaga o'zi qaytadi (scripts/deploy/deploy.sh).
       - name: Deploy
+        run: $SSH "backend $GITHUB_SHA"
+
+      - name: Telegram xabar
+        if: always()
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          STATUS: ${{ job.status }}
+          MSG: ${{ github.event.head_commit.message }}
         run: |
-          ssh -i ~/.ssh/deploy -p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
-            "$SSH_USER@$SSH_HOST" "bash -s -- '$APP_PATH' '$GITHUB_SHA'" <<'REMOTE'
-          set -euo pipefail
-          cd "$1"
-          git fetch --prune origin production
-          # Server kodi doim GitHub'dagi bilan bir xil (.env, storage/, logs/ gitda yo'q — tegilmaydi).
-          git checkout -f -B production "$2"
-          exec bash scripts/deploy/deploy.sh </dev/null
-          REMOTE
+          [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] || { echo "Telegram sozlanmagan — o'tkazildi"; exit 0; }
+          case "$STATUS" in success) icon="✅";; cancelled) icon="⏹";; *) icon="❌";; esac
+          title="$(printf '%s' "$MSG" | head -n1 | cut -c1-120 | sed 's/&/\&amp;/g;s/</\&lt;/g;s/>/\&gt;/g')"
+          text="$icon <b>AvtoHisob backend</b> — deploy: $STATUS
+          <code>${GITHUB_SHA:0:7}</code> $title
+          <a href=\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\">GitHub Actions</a>"
+          # Token buyruq qatorida ko'rinmasligi uchun curl'ga stdin (-K -) orqali beriladi.
+          curl -sS --fail --retry 3 -K - -o /dev/null \
+            --data-urlencode "chat_id=$TG_CHAT" --data-urlencode "text=$text" \
+            --data "parse_mode=HTML" --data "disable_web_page_preview=true" \
+            <<<"url = \"https://api.telegram.org/bot$TG_TOKEN/sendMessage\"" || echo "::warning::Telegram xabari ketmadi"

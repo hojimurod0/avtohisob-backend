@@ -43,7 +43,9 @@ const colorRule = (text, topLeft, color, fill) => ({
  * columns: [{ header, value(row), type?: 'money'|'date'|'percent'|'int', total?: 'sum', alert?: true,
  *             badges?: { [matnda uchraydigan so'z]: 'bad'|'good'|'info' } }]
  */
-function addTableSheet(wb, { name, tableName, columns, rows }) {
+function addTableSheet(wb, { name, tableName, columns, rows, salon }) {
+  // Bir nechta salon bitta hisobotda bo'lsa — birinchi ustun "Salon".
+  if (salon) columns = [{ header: 'Salon', value: salon }, ...columns];
   const ws = wb.addWorksheet(heading(name));
   const headers = columns.map((c) => heading(c.header));
 
@@ -210,7 +212,7 @@ function addOverviewSheet(wb, data, backupLabel) {
   const debtors = active.filter((s) => s.summary.remaining > 0).sort((a, b) => b.summary.remaining - a.summary.remaining).slice(0, 10);
   if (!debtors.length) ws.getCell(row, 1).value = "Qarzdor sotuvlar yo'q";
   for (const s of debtors) {
-    ws.getCell(row, 1).value = s.buyer;
+    ws.getCell(row, 1).value = s.salon ? `${s.buyer} (${s.salon})` : s.buyer;
     ws.getCell(row, 2).value = s.car ? s.car.model : '';
     ws.getCell(row, 3).value = s.currency;
     ws.getCell(row, 4).value = s.summary.remaining;
@@ -222,11 +224,28 @@ function addOverviewSheet(wb, data, backupLabel) {
   }
 }
 
+function addSalonsSheet(wb, data) {
+  addTableSheet(wb, {
+    name: 'Salonlar',
+    tableName: 'Salonlar',
+    rows: data.salons,
+    columns: [
+      { header: 'Salon', value: (x) => x.name },
+      { header: 'Mashinalar', type: 'int', total: 'sum', value: (x) => x.cars.length },
+      { header: 'Omborda', type: 'int', total: 'sum', value: (x) => x.cars.filter((c) => c.status === 'STOCK').length },
+      { header: 'Faol sotuvlar', type: 'int', total: 'sum', value: (x) => x.sales.filter((s) => s.status === 'ACTIVE').length },
+      { header: 'Jami tushum', type: 'money', total: 'sum', value: (x) => sum(x.sales.filter((s) => s.status !== 'CANCELLED'), (s) => s.summary.paid) },
+      { header: "Qarz qoldig'i", type: 'money', total: 'sum', value: (x) => sum(x.sales.filter((s) => s.status === 'ACTIVE'), (s) => s.summary.remaining) },
+      { header: "Muddati o'tgan", type: 'money', total: 'sum', alert: true, value: (x) => sum(x.sales.filter((s) => s.status === 'ACTIVE'), (s) => s.summary.overdue_amount) },
+    ],
+  });
+}
+
 function clientRows(data) {
   const byClient = new Map();
   for (const s of data.sales.filter((x) => x.status !== 'CANCELLED')) {
-    const key = `${s.buyer}|${s.phone}|${s.currency}`;
-    if (!byClient.has(key)) byClient.set(key, { name: s.buyer, phone: s.phone, currency: s.currency, sales: [] });
+    const key = `${s.salon ?? ''}|${s.buyer}|${s.phone}|${s.currency}`;
+    if (!byClient.has(key)) byClient.set(key, { salon: s.salon, name: s.buyer, phone: s.phone, currency: s.currency, sales: [] });
     byClient.get(key).sales.push(s);
   }
   return [...byClient.values()].map((c) => {
@@ -247,11 +266,13 @@ export async function buildReportWorkbook(data, backupLabel) {
   wb.created = new Date();
 
   addOverviewSheet(wb, data, backupLabel);
+  if (data.multi) addSalonsSheet(wb, data);
 
   const saleBadges = { 'Bekor qilingan': 'bad', Yopilgan: 'good', Faol: 'info' };
   addTableSheet(wb, {
     name: 'Sotuvlar',
     tableName: 'Sotuvlar',
+    salon: data.multi ? (s) => s.salon : null,
     rows: [...data.sales].sort((a, b) => (a.saleDate < b.saleDate ? 1 : -1)),
     columns: [
       { header: 'Sana', type: 'date', value: (s) => toDate(s.saleDate) },
@@ -280,6 +301,7 @@ export async function buildReportWorkbook(data, backupLabel) {
   addTableSheet(wb, {
     name: "To'lovlar",
     tableName: 'Tolovlar',
+    salon: data.multi ? (p) => p.salon : null,
     rows: [...data.payments].sort((a, b) => (a.date < b.date ? 1 : -1)),
     columns: [
       { header: 'Sana', type: 'date', value: (p) => toDate(p.date) },
@@ -302,6 +324,7 @@ export async function buildReportWorkbook(data, backupLabel) {
   addTableSheet(wb, {
     name: "To'lov jadvali",
     tableName: 'Tolov_jadvali',
+    salon: data.multi ? ({ sale }) => sale.salon : null,
     rows: scheduleRows,
     columns: [
       { header: 'Mijoz', value: ({ sale }) => sale.buyer },
@@ -319,6 +342,7 @@ export async function buildReportWorkbook(data, backupLabel) {
   addTableSheet(wb, {
     name: 'Mijozlar',
     tableName: 'Mijozlar',
+    salon: data.multi ? (c) => c.salon : null,
     rows: clientRows(data),
     columns: [
       { header: 'Mijoz', value: (c) => c.name },
@@ -335,6 +359,7 @@ export async function buildReportWorkbook(data, backupLabel) {
   addTableSheet(wb, {
     name: 'Mashinalar',
     tableName: 'Mashinalar',
+    salon: data.multi ? (c) => c.salon : null,
     rows: [...data.cars].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
     columns: [
       { header: 'Model', value: (c) => c.model },

@@ -9,9 +9,9 @@
 # Sozlamalar BACKUP_ENV_FILE (standart: /etc/avtohisob/backup.env) faylidan o'qiladi —
 # u repoda emas, serverda, 600 ruxsat bilan turadi. Namuna: scripts/backup/backup.env.example
 #
-# Har kuni ikki fayl yuboriladi (nomda faqat sana: backup_KUN_OY_YIL):
-#   backup_KUN_OY_YIL.xlsx    — mijoz uchun parolli Excel hisobot (REPORT_PASSWORD berilgan bo'lsa)
-#   backup_KUN_OY_YIL.tar.gpg — texnik zaxira, GPG bilan shifrlangan. Ichida:
+# Har kuni ikki fayl yuboriladi (nomda faqat sana: hisobot_8_dekabr):
+#   hisobot_KUN_OY.xlsx       — parolli Excel hisobot (REPORT_PASSWORD berilgan bo'lsa; REPORT_DEALERSHIP_ID=all — barcha salonlar)
+#   hisobot_KUN_OY.tar.gpg — texnik zaxira, GPG bilan shifrlangan. Ichida:
 #       database.dump — pg_dump custom format (restore.sh bilan qayta tiklash uchun)
 #       data.sql      — shu dump'dan olingan o'qiladigan ma'lumotlar (viewer/backup-viewer.html uchun)
 #       uploads.tar   — UPLOAD_DIR dagi rasmlar (pasport, mashina), BACKUP_UPLOADS=0 bo'lmasa
@@ -53,7 +53,14 @@ RETENTION_COUNT="${RETENTION_COUNT:-5}"                   # lokalda nechta oxirg
 TELEGRAM_CHUNK_BYTES="${TELEGRAM_CHUNK_BYTES:-45000000}"  # ~45MB (Telegram limiti 50MB)
 LOCK_FILE="${LOCK_FILE:-/var/run/avtohisob-backup.lock}"
 LOG_FILE="${LOG_FILE:-/var/log/avtohisob-backup.log}"
-REPORT_SCRIPT="${REPORT_SCRIPT:-${SCRIPT_DIR}/export-report.mjs}"
+# Excel hisobot backend kodini (dist/, node_modules) ishlatadi. Root bu kodni ishga tushirmaydi —
+# u ilova foydalanuvchisi (REPORT_RUN_AS) nomidan, faqat o'qiydigan baza roli bilan ishlaydi.
+REPORT_APP_DIR="${REPORT_APP_DIR:-/var/www/avtohisob/backend}"
+REPORT_SCRIPT="${REPORT_SCRIPT:-${REPORT_APP_DIR}/scripts/backup/export-report.mjs}"
+REPORT_RUN_AS="${REPORT_RUN_AS:-avtohisob}"
+REPORT_DEALERSHIP_ID="${REPORT_DEALERSHIP_ID:-all}"
+# To'liq tiklash uchun sozlama fayllari ham shifrlangan zaxiraga qo'shiladi (config/ papkasi).
+BACKUP_CONFIG_FILES="${BACKUP_CONFIG_FILES:-/var/www/avtohisob/backend/.env /etc/nginx/conf.d/avtohisob.conf /etc/cron.d/avtohisob}"
 NODE_BIN="${NODE_BIN:-node}"   # cron'ning PATH'ida node bo'lmasa, to'liq yo'lni bering (masalan nvm bilan o'rnatilgan bo'lsa)
 # Mijoz hisoboti (Excel) shu chatga boradi; berilmasa texnik zaxira bilan bir chatga.
 TELEGRAM_CLIENT_CHAT_ID="${TELEGRAM_CLIENT_CHAT_ID:-${TELEGRAM_CHAT_ID:-}}"
@@ -157,12 +164,14 @@ chmod 700 "$WORK_DIR"
 
 DISPLAY_DATE="$(date '+%d.%m.%Y %H:%M:%S')"   # xabarda: kun.oy.yil soat:daqiqa:sekund
 # Fayl nomida faqat sana. Shu kunda qayta ishga tushirilsa, eskisi ustiga yozilmasligi uchun _2, _3 qo'shiladi.
-DAY_STAMP="$(date '+%d_%m_%Y')"
-BASENAME="backup_${DAY_STAMP}"
+# Nom AvtoDiler'dagidek: hisobot_8_dekabr (.xlsx va .tar.gpg).
+UZ_MONTHS=(yanvar fevral mart aprel may iyun iyul avgust sentabr oktabr noyabr dekabr)
+DAY_STAMP="$(date '+%-d')_${UZ_MONTHS[$(( $(date '+%-m') - 1 ))]}"
+BASENAME="hisobot_${DAY_STAMP}"
 run_no=1
 while [[ -e "${BACKUP_DIR}/${BASENAME}.tar.gpg" ]]; do
   run_no=$((run_no + 1))
-  BASENAME="backup_${DAY_STAMP}_${run_no}"
+  BASENAME="hisobot_${DAY_STAMP}_${run_no}"
 done
 DUMP_FILE="${WORK_DIR}/database.dump"
 DATA_FILE="${WORK_DIR}/data.sql"
@@ -203,6 +212,53 @@ pg_restore --list "$DUMP_FILE" >/dev/null
 # ikkalasi bir vaqtdagi bir xil holat. Viewer shu faylni o'qiydi.
 pg_restore --data-only --no-owner --no-privileges --file="$DATA_FILE" "$DUMP_FILE"
 
+# ---------------------------------------------------------------------------
+# 3a. Tiklash testi (standart: haftada bir, yakshanba). "Tiklab ko'rilmagan zaxira — zaxira emas":
+#     dump vaqtinchalik bazaga to'liq tiklanadi va har jadvaldagi qatorlar soni dump ichidagi
+#     (data.sql) son bilan solishtiriladi. Root sifatida ishlaydi (postgres orqali createdb).
+#     RESTORE_TEST_DAY: 1=Du … 7=Ya, "daily" — har kuni, "off" — o'chiq. Qo'lda: FORCE_RESTORE_TEST=1
+# ---------------------------------------------------------------------------
+RESTORE_RESULT=""
+restore_test() {
+  local db="avtohisob_restore_test" expected actual diff tables rows
+  if [[ $EUID -ne 0 ]]; then
+    log "Tiklash testi o'tkazib yuborildi (root emas)"
+    return 0
+  fi
+  log "Tiklash testi: vaqtinchalik baza $db"
+  runuser -u postgres -- dropdb --if-exists "$db"
+  runuser -u postgres -- createdb "$db"
+  # Dump fayli root'niki (600) — postgres uni stdin orqali o'qiydi.
+  if ! runuser -u postgres -- pg_restore --no-owner --no-privileges --exit-on-error -d "$db" < "$DUMP_FILE"; then
+    runuser -u postgres -- dropdb --if-exists "$db"
+    log "XATO: dump vaqtinchalik bazaga tiklanmadi"
+    return 1
+  fi
+  # Kutilgan: data.sql dagi COPY bloklari (bir qator = bir yozuv). Haqiqiy: tiklangan bazadagi count(*).
+  expected="$(awk '/^COPY /{t=$2; gsub(/"|^public\./,"",t); n=0; inb=1; next}
+                   inb && /^\\\.$/{print t, n; inb=0; next}
+                   inb{n++}' "$DATA_FILE" | sort)"
+  actual="$(runuser -u postgres -- psql -X -At -F' ' -d "$db" -c "
+    select table_name,
+           (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', table_name), false, true, '')))[1]::text
+      from information_schema.tables
+     where table_schema = 'public' and table_type = 'BASE TABLE'" | sort)"
+  runuser -u postgres -- dropdb --if-exists "$db"
+  diff="$(join -a1 -e MISSING -o 0,1.2,2.2 <(echo "$expected") <(echo "$actual") | awk '$2 != $3')"
+  if [[ -n "$diff" ]]; then
+    log "XATO: tiklash testida qatorlar soni mos emas:"$'\n'"$diff"
+    return 1
+  fi
+  tables="$(echo "$expected" | grep -c .)"
+  rows="$(echo "$expected" | awk '{s+=$2} END{print s+0}')"
+  RESTORE_RESULT="🧪 Tiklash testi: o'tdi (${tables} jadval, ${rows} yozuv mos)"
+  log "$RESTORE_RESULT"
+}
+RESTORE_TEST_DAY="${RESTORE_TEST_DAY:-7}"
+if [[ "${FORCE_RESTORE_TEST:-0}" == "1" || "$RESTORE_TEST_DAY" == "daily" || "$RESTORE_TEST_DAY" == "$(date +%u)" ]]; then
+  restore_test
+fi
+
 PAYLOAD_ITEMS=(database.dump data.sql)
 
 # Rasmlar: bazada faqat fayl nomi bor, rasmlarning o'zi diskda. Server yo'qolsa ular ham kerak.
@@ -230,6 +286,19 @@ if [[ "$BACKUP_UPLOADS" != "0" ]]; then
 else
   log "BACKUP_UPLOADS=0 — rasmlar zaxiraga qo'shilmadi."
 fi
+
+# Sozlamalar (.env — JWT kalitlari va admin sozlamasi, nginx, cron): ularsiz server qayta qurilganda
+# foydalanuvchilar tizimdan chiqib ketadi va admin panel ishlamaydi.
+mkdir -m 700 "${WORK_DIR}/config"
+for cfg_file in $BACKUP_CONFIG_FILES; do
+  if [[ -r "$cfg_file" ]]; then
+    cp -p "$cfg_file" "${WORK_DIR}/config/$(echo "${cfg_file#/}" | tr '/' '_')"
+  else
+    log "OGOHLANTIRISH: sozlama fayli topilmadi: $cfg_file"
+  fi
+done
+chmod -R go-rwx "${WORK_DIR}/config"
+PAYLOAD_ITEMS+=(config)
 
 tar --format=gnu -C "$WORK_DIR" -cf "$PAYLOAD_FILE" "${PAYLOAD_ITEMS[@]}"
 chmod 600 "$DUMP_FILE" "$DATA_FILE" "$PAYLOAD_FILE"
@@ -259,18 +328,29 @@ log "Shifrlash tugadi. Hajm: $(du -h "$ENCRYPTED_FILE" | cut -f1), SHA256: ${ENC
 # 5. Mijoz uchun parolli Excel hisobot (ixtiyoriy). Bu bosqich muvaffaqiyatsiz
 #    bo'lsa ham asosiy (texnik) zaxira baribir yuboriladi.
 # ---------------------------------------------------------------------------
-# Hisobot faqat bitta dilerniki (REPORT_DEALERSHIP_ID): bir serverda bir nechta avtosalon bo'lsa,
-# boshqa salon ma'lumoti mijoz chatiga ketmasligi uchun dilerni aniq ko'rsatish shart.
-if [[ -n "${REPORT_PASSWORD:-}" && -z "${REPORT_DEALERSHIP_ID:-}" ]]; then
-  log "REPORT_DEALERSHIP_ID berilmagan — Excel hisobot o'tkazib yuborildi (texnik zaxira baribir yuboriladi)."
-elif [[ -n "${REPORT_PASSWORD:-}" ]]; then
-  log "Excel hisobot tayyorlanmoqda..."
+if [[ -n "${REPORT_PASSWORD:-}" ]]; then
+  log "Excel hisobot tayyorlanmoqda (salon: ${REPORT_DEALERSHIP_ID})..."
   REPORT_FILE="${BACKUP_DIR}/${BASENAME}.xlsx"
-  if ! DATABASE_URL="$DATABASE_URL" REPORT_PASSWORD="$REPORT_PASSWORD" REPORT_DEALERSHIP_ID="$REPORT_DEALERSHIP_ID" "$NODE_BIN" "$REPORT_SCRIPT" "$REPORT_FILE" "$DISPLAY_DATE"; then
+  REPORT_TMP="$(mktemp -d)"
+  chmod 700 "$REPORT_TMP"
+  if [[ $EUID -eq 0 ]]; then chown "$REPORT_RUN_AS" "$REPORT_TMP"; fi
+  # Parol va baza manzili buyruq qatorida emas, muhit o'zgaruvchisida (runuser muhitni saqlaydi).
+  if (
+    cd "$REPORT_TMP"
+    export DATABASE_URL REPORT_PASSWORD REPORT_DEALERSHIP_ID
+    if [[ $EUID -eq 0 ]]; then
+      runuser -u "$REPORT_RUN_AS" -- "$NODE_BIN" "$REPORT_SCRIPT" "$REPORT_TMP/report.xlsx" "$DISPLAY_DATE"
+    else
+      "$NODE_BIN" "$REPORT_SCRIPT" "$REPORT_TMP/report.xlsx" "$DISPLAY_DATE"
+    fi
+  ) && [[ -s "$REPORT_TMP/report.xlsx" ]]; then
+    install -m 600 "$REPORT_TMP/report.xlsx" "$REPORT_FILE"
+  else
     log "OGOHLANTIRISH: Excel hisobot yaratilmadi (texnik zaxira baribir yuboriladi)"
     tg_send_message "⚠️ Excel hisobot yaratilmadi, texnik zaxira esa tayyor. Dasturchiga xabar bering."
     REPORT_FILE=""
   fi
+  rm -rf "$REPORT_TMP"
 else
   log "REPORT_PASSWORD berilmagan — Excel hisobot o'tkazib yuborildi."
 fi
@@ -278,7 +358,9 @@ fi
 # ---------------------------------------------------------------------------
 # 6. Telegram'ga yuborish (texnik fayl 50MB limitidan oshsa — qismlarga bo'lib yuboriladi)
 # ---------------------------------------------------------------------------
-CAPTION="🗄 <b>AvtoHisob — kunlik zaxira</b>${NL}📅 Sana: ${DISPLAY_DATE}${NL}🔒 Ma'lumotlar xavfsizlik bilan to'liq ta'minlangan"
+# Xabar AvtoDiler'dagidek qisqa: Excel — sana bilan, shifrlangan fayl — "Dasturchi uchun".
+# Tiklash testi, hajm va SHA256 logda (/var/log/avtohisob-backup.log); muammo bo'lsa alohida ogohlantirish keladi.
+CAPTION="🗄 <b>AvtoHisob — kunlik zaxira</b>${NL}📅 Sana: ${DISPLAY_DATE}"
 
 if [[ -n "$REPORT_FILE" ]]; then
   REPORT_SIZE_BYTES=$(stat -c%s "$REPORT_FILE" 2>/dev/null || stat -f%z "$REPORT_FILE")
@@ -286,10 +368,12 @@ if [[ -n "$REPORT_FILE" ]]; then
     log "OGOHLANTIRISH: Excel hisobot Telegram limitidan katta, yuborilmadi"
     tg_send_message "⚠️ Excel hisobot Telegram limitidan katta bo'lib ketdi, yuborilmadi. Dasturchiga xabar bering."
   else
-    tg_send_document "$REPORT_FILE" "${CAPTION}${NL}🔑 Faylni ochishda parol so'raladi" "$TELEGRAM_CLIENT_CHAT_ID"
+    tg_send_document "$REPORT_FILE" "$CAPTION" "$TELEGRAM_CLIENT_CHAT_ID"
   fi
   # Mijozga ikkita bir xil xabar ketmasligi uchun texnik nusxa qisqa izoh bilan yuboriladi.
-  CAPTION="🔧 <b>Texnik nusxa</b> (tiklash uchun, shifrlangan)${NL}📅 Sana: ${DISPLAY_DATE}"
+  CAPTION="Dasturchi uchun"
+else
+  CAPTION="${CAPTION}${NL}Dasturchi uchun"
 fi
 
 if (( ENC_SIZE_BYTES > TELEGRAM_CHUNK_BYTES )); then
@@ -303,7 +387,7 @@ if (( ENC_SIZE_BYTES > TELEGRAM_CHUNK_BYTES )); then
 
   i=1
   for part in "${PART_FILES[@]}"; do
-    tg_send_document "$part" "${CAPTION}${NL}🔢 Qism: ${i}/${PART_COUNT}"
+    tg_send_document "$part" "${CAPTION} (qism ${i}/${PART_COUNT})"
     rm -f "$part"
     i=$((i + 1))
   done
@@ -319,7 +403,7 @@ log "Telegram'ga muvaffaqiyatli yuborildi."
 # ---------------------------------------------------------------------------
 log "Eski zaxira fayllari tozalanmoqda (oxirgi ${RETENTION_COUNT} tasi saqlanadi)..."
 # shellcheck disable=SC2012
-ls -1t "${BACKUP_DIR}"/backup_*.gpg 2>/dev/null | tail -n +$((RETENTION_COUNT + 1)) | while read -r old_file; do
+ls -1t "${BACKUP_DIR}"/hisobot_*.gpg "${BACKUP_DIR}"/backup_*.gpg 2>/dev/null | tail -n +$((RETENTION_COUNT + 1)) | while read -r old_file; do
   log "O'chirilmoqda: $old_file"
   shred -u "$old_file"
 done
