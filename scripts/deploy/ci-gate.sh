@@ -31,7 +31,7 @@ is_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 is_attempt() { [[ "$1" =~ ^[0-9]{1,4}$ ]]; }
 
 deploy_static() {
-  local app="$1" sha="$2" attempt="$3" base sub rel tmp
+  local app="$1" sha="$2" attempt="$3" base sub rel
   base="$ROOT/$app"
   # admin paneli nginx'da /admin/ yo'lida: fayllar releases/<id>/admin/ ichida turadi.
   sub=""; [[ "$app" == "admin" ]] && sub="/admin"
@@ -39,8 +39,10 @@ deploy_static() {
   cd "$base"
   [[ -e "$rel" ]] && fail "$app: $rel allaqachon bor"
   mkdir -p releases
-  tmp="$(mktemp -d "$base/releases/.upload.XXXXXX")"
-  trap 'rm -rf "$tmp"' EXIT
+  UPLOAD_TMP="$(mktemp -d "$base/releases/.upload.XXXXXX")"
+  # Global o'zgaruvchi: EXIT tuzog'i funksiyadan chiqqandan keyin ishlaydi (set -u).
+  trap 'rm -rf "${UPLOAD_TMP:-}"' EXIT
+  local tmp="$UPLOAD_TMP"
   # Hajm chegarasi: head ortiqchasini kesadi, keyin tar butunligini tekshiradi.
   head -c $((MAX_TAR_BYTES + 1)) > "$tmp/pkg.tgz"
   (( $(stat -c%s "$tmp/pkg.tgz") <= MAX_TAR_BYTES )) || fail "$app: paket 100 MB dan katta"
