@@ -1,0 +1,13 @@
+# AvtoHisob: domen bilan HTTPS (Let's Encrypt). Veb (/), admin (/admin/), API (/api/).
+# Fayl: /etc/nginx/sites-available/__DOMAIN__ (+ sites-enabled'da havola). Boshqa saytlarga tegmaydi:
+# faqat server_name __DOMAIN__ / www.__DOMAIN__ so'rovlariga javob beradi.
+# Qo'lda tahrirlamang — scripts/deploy/render-nginx.sh domain|domain-http bilan qayta yarating.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __DOMAIN__ www.__DOMAIN__;
+    server_tokens off;
+
+    location ^~ /.well-known/acme-challenge/ { root /var/www/certbot; default_type text/plain; }
+    location / { return 301 https://__DOMAIN__$request_uri; }
+}

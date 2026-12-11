@@ -60,7 +60,7 @@ REPORT_SCRIPT="${REPORT_SCRIPT:-${REPORT_APP_DIR}/scripts/backup/export-report.m
 REPORT_RUN_AS="${REPORT_RUN_AS:-avtohisob}"
 REPORT_DEALERSHIP_ID="${REPORT_DEALERSHIP_ID:-all}"
 # To'liq tiklash uchun sozlama fayllari ham shifrlangan zaxiraga qo'shiladi (config/ papkasi).
-BACKUP_CONFIG_FILES="${BACKUP_CONFIG_FILES:-/var/www/avtohisob/backend/.env /etc/nginx/conf.d/avtohisob.conf /etc/cron.d/avtohisob}"
+BACKUP_CONFIG_FILES="${BACKUP_CONFIG_FILES:-/var/www/avtohisob/backend/.env /etc/nginx/conf.d/avtohisob.conf /etc/nginx/sites-available/avto-hisob.uz /etc/cron.d/avtohisob}"
 NODE_BIN="${NODE_BIN:-node}"   # cron'ning PATH'ida node bo'lmasa, to'liq yo'lni bering (masalan nvm bilan o'rnatilgan bo'lsa)
 # Mijoz hisoboti (Excel) shu chatga boradi; berilmasa texnik zaxira bilan bir chatga.
 TELEGRAM_CLIENT_CHAT_ID="${TELEGRAM_CLIENT_CHAT_ID:-${TELEGRAM_CHAT_ID:-}}"
