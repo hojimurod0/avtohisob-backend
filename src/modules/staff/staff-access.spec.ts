@@ -87,6 +87,7 @@ describe('F1: xodim taqiqlangan yo‘lda — 403 FORBIDDEN_FOR_STAFF', () => {
     expect(ownerOnly(ReportsController, 'getCashReport')).toBe(true);
     expect(ownerOnly(ReportsController, 'getTodayPayments')).toBe(true);
     expect(ownerOnly(ReportsController, 'getMonthReport')).toBe(true);
+    expect(ownerOnly(ReportsController, 'getProfitReport')).toBe(true);
     expect(ownerOnly(OverheadsController)).toBe(true);
     expect(ownerOnly(SettingsController)).toBe(true);
     expect(ownerOnly(StaffController)).toBe(true);

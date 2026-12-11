@@ -48,28 +48,19 @@ export function sumActivePayments(payments: MinimalPaymentInput[]) {
 }
 
 /**
- * Boshlang'ich to'lov kamomadi: kelishilgan va amalda olingan farqi.
- * Avval keyingi "boshlang'ich" to'lovlar, so'ng oylik to'lovlar shu kamomadni yopadi.
- * `fromInstallment` — oylik to'lovlardan kamomadga ketgan qism, `unpaidShortfall` — hali yopilmagani.
+ * Boshlang'ich to'lov kamomadi (M-2): kelishilgan va amalda olingan farqi, keyingi "boshlang'ich"
+ * to'lovlar yopgan qismi ayirilgan. Muddati yo'q — hech qachon "kechikkan" emas, faqat qoldiqqa kiradi
+ * va boshlang'ich to'lov "qisman" ko'rinadi. Oylik pul avval jadvaldagi oylarni yopadi; kamomadga
+ * faqat barcha oylardan ortgan qismi ketadi (`calculateSaleSummary`).
  */
 export function downPaymentShortfall(
   isPlan: boolean,
   downPayment: number,
   actualDownPayment: number | null,
   downPaid: number,
-  installmentPaid: number,
-) {
-  const shortfall =
-    isPlan && actualDownPayment !== null
-      ? Math.max(0, downPayment - actualDownPayment)
-      : 0;
-
-  const extraDownPaid =
-    actualDownPayment !== null ? Math.max(0, downPaid - actualDownPayment) : 0;
-
-  const leftShortfall = Math.max(0, shortfall - extraDownPaid);
-  const fromInstallment = Math.min(installmentPaid, leftShortfall);
-  const unpaidShortfall = leftShortfall - fromInstallment;
-
-  return { fromInstallment, unpaidShortfall };
+): number {
+  if (!isPlan || actualDownPayment === null) return 0;
+  const shortfall = Math.max(0, downPayment - actualDownPayment);
+  const extraDownPaid = Math.max(0, downPaid - actualDownPayment);
+  return Math.max(0, shortfall - extraDownPaid);
 }

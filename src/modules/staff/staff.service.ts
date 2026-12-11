@@ -187,6 +187,7 @@ export class StaffService {
           passwordChangedAt: now,
           failedAttempts: 0,
           lockedUntil: null,
+          lockCount: 0,
         },
       });
       await this.revokeSessions(tx, id, now);

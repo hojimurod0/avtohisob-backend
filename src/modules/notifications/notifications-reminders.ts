@@ -7,7 +7,10 @@ import type {
 import { isDateDueToday } from '../../common/helpers/tashkent-date.helper.js';
 import { formatMoney } from '../../common/helpers/format.helper.js';
 
-/** Push yuborib, bildirishnomani bazaga yozadigan funksiya (NotificationsService beradi). */
+/**
+ * Bildirishnomani bazaga yozib, push yuboradigan funksiya (NotificationsService beradi).
+ * Shu `dedupeKey` bilan yozuv allaqachon bo'lsa — `null` (push yuborilmaydi).
+ */
 export type SendAndSaveNotification = (
   dealershipId: string,
   type: string,
@@ -16,7 +19,7 @@ export type SendAndSaveNotification = (
   data: Record<string, string>,
   dedupeKey?: string,
   sendPush?: boolean,
-) => Promise<Notification>;
+) => Promise<Notification | null>;
 
 /** Kunlik eslatmalar uchun vositalar (NotificationsService beradi). */
 export type RemindersContext = {

@@ -145,8 +145,9 @@ export class CarsController {
     @CurrentDealershipId() dealershipId: string,
     @Param('id') id: string,
     @Body() dto: CreateExpenseDto,
+    @CurrentActor() actor?: Actor,
   ) {
-    return this.carsService.addExpense(dealershipId, id, dto);
+    return this.carsService.addExpense(dealershipId, id, dto, actor);
   }
 
   @OwnerOnly()
@@ -156,8 +157,9 @@ export class CarsController {
   async deleteExpense(
     @CurrentDealershipId() dealershipId: string,
     @Param('expenseId') expenseId: string,
+    @CurrentActor() actor?: Actor,
   ) {
-    return this.carsService.deleteExpense(dealershipId, expenseId);
+    return this.carsService.deleteExpense(dealershipId, expenseId, actor);
   }
 
   @Post('cars/:id/passport-photo')

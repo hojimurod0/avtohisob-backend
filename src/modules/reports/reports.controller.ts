@@ -15,6 +15,8 @@ import {
   OverdueReportItemDto,
   TodayPaymentItemDto,
 } from './dto/reports-response.dto.js';
+import { ProfitReportResponseDto } from './dto/profit-response.dto.js';
+import { ProfitQueryDto } from './dto/profit-query.dto.js';
 import {
   ReportDateQueryDto,
   ReportMonthQueryDto,
@@ -85,6 +87,30 @@ export class ReportsController {
       query.month,
       query.mode,
     );
+  }
+
+  @OwnerOnly()
+  @Get('profit')
+  @ApiOperation({
+    summary: 'Davr boʻyicha foyda, sof foyda va kassa (faqat egasi)',
+    description:
+      'Davr — sotuv sanasi boʻyicha (from/to kiradi; berilmasa — butun davr). Bekor qilinganlar kirmaydi, ' +
+      'avvalgi (legacy) sotuvlar foydaga kirmaydi. Foyda = sotuv narxi − (olingan narx + mashina xarajatlari); ' +
+      'olingan narxi kiritilmagan sotuvlar `unknown_count` da. Sof foyda = foyda − umumiy xarajatlar. ' +
+      'Kassa: void boʻlmagan toʻlovlar toʻlov sanasi boʻyicha (naqdga oʻxshash / nasiya).',
+  })
+  @ApiOkResponse({
+    type: ProfitReportResponseDto,
+    description: 'Davr hisoboti',
+  })
+  async getProfitReport(
+    @CurrentDealershipId() dealershipId: string,
+    @Query() query: ProfitQueryDto,
+  ) {
+    return this.reportsService.getProfitReport(dealershipId, {
+      from: query.from || undefined,
+      to: query.to || undefined,
+    });
   }
 
   @Get('overdue')

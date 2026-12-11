@@ -512,7 +512,12 @@ describe.skipIf(!BASE)('X-3 · moliya race (parallel so‘rovlar, haqiqiy Postgr
     for (const r of [rs[0], rs[2], rs[4]]) expect([201, 409]).toContain(r.status);
     const { sale: after, payments } = await saleState(S, sale.id);
     expect(String(after.status).toLowerCase()).toBe('cancelled');
-    expect(payments.filter((p) => !(p.is_voided ?? p.isVoided))).toHaveLength(0);
+    // M-1: to'lovlar void qilinmaydi (tarix saqlanadi); qaytarish sotuvda yoziladi.
+    expect(after.cancel?.refund_amount).toBe(
+      payments
+        .filter((p) => !(p.is_voided ?? p.isVoided))
+        .reduce((a, p) => a + Number(p.contract_amount ?? p.amount), 0),
+    );
     const c = ok(await api('GET', `/cars/${car.id}`, { token: S.token }), 'car');
     expect(String(c.status).toLowerCase()).toBe('stock');
     // bekor qilingan sotuvga keyin to'lov ham, void ham o'tmaydi

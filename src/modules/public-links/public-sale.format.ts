@@ -47,6 +47,8 @@ export function formatPublicSale(sale: PublicSaleSource, summary: SaleSummary) {
     sale_date: formatDateString(sale.saleDate),
     price: Number(sale.price),
     down_payment: Number(sale.downPayment),
+    // Boshlang'ich to'lovdan hali olinmagan qism ("qisman", M-2); kechikkanga kirmaydi.
+    down_payment_left: summary.down_payment_left,
     schedule: summary.schedule.map((s) => ({
       number: s.number,
       due_date: s.due_date,

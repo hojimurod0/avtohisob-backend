@@ -80,6 +80,11 @@ model Dealership {
   subscriptionMonths       Int?             @map("subscription_months") @db.SmallInt
   subscriptionPrice        Int?             @map("subscription_price")
   subscriptionAt           DateTime?        @map("subscription_at")
+  /// Oxirgi obuna turi: 'trial' (kunlar, sinov) | 'months' | 'manual' (qo'lda sana). Eski salonlarda null (oylar bo'lsa 'months').
+  subscriptionKind         String?          @map("subscription_kind") @db.VarChar(10)
+  subscriptionDays         Int?             @map("subscription_days") @db.SmallInt
+  /// 'manual' obunada kiritilgan tugash sanasi (YYYY-MM-DD, Toshkent).
+  subscriptionUntil        String?          @map("subscription_until") @db.VarChar(10)
   lastLoginAt              DateTime?        @map("last_login_at")
   createdAt                DateTime         @default(now()) @map("created_at")
   updatedAt                DateTime         @updatedAt @map("updated_at")
@@ -213,6 +218,14 @@ model Sale {
   isLegacy          Boolean    @default(false) @map("is_legacy")
   status            SaleStatus @default(ACTIVE)
   cancelledAt       DateTime?  @map("cancelled_at")
+  /// M-1: bekor qilishda mijozga qaytarilgan summa (shartnoma valyutasida). null — eski bekor qilish
+  /// (to'lovlari void qilingan). Ushlab qolingan = to'langan − qaytarilgan; to'lovlar o'chirilmaydi.
+  refundAmount      BigInt?    @map("refund_amount")
+  /// Qaytarish sanasi (Toshkent kuni) — kassadan chiqim shu kunga yoziladi.
+  refundDate        DateTime?  @map("refund_date") @db.Date
+  refundByUserId    String?    @map("refund_by_user_id") @db.VarChar(36)
+  refundByName      String?    @map("refund_by_name") @db.VarChar(120)
+  cancelReason      String?    @map("cancel_reason") @db.VarChar(255)
   /// Kim kiritgan (egasi — diler id, xodim — staff id) va ismi (o'sha paytdagi).
   createdByUserId   String?    @map("created_by_user_id") @db.VarChar(36)
   createdByName     String?    @map("created_by_name") @db.VarChar(120)
@@ -343,6 +356,9 @@ model CarExpense {
   title        String   @db.VarChar(80)
   amount       BigInt
   createdAt    DateTime @default(now()) @map("created_at")
+  /// Kim qo'shgani (O-4). Eski qatorlarda NULL.
+  createdByUserId String? @map("created_by_user_id") @db.VarChar(36)
+  createdByName   String? @map("created_by_name") @db.VarChar(120)
 
   dealership Dealership @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
   car        Car        @relation(fields: [carId], references: [id], onDelete: Cascade)

@@ -17,6 +17,7 @@ import { HttpExceptionFilter } from '../../common/filters/http-exception.filter.
 import {
   dealershipAccessError,
   formatPaidUntil,
+  subscriptionDaysLeft,
   subscriptionInfo,
 } from './dealership-access.js';
 import { hashToken } from './auth-tokens.js';
@@ -145,11 +146,24 @@ describe('dealershipAccessError', () => {
   it('muddat kuni ichida hali ishlaydi', () => {
     const paidUntil = new Date('2026-12-01T18:59:59.999Z');
     expect(dealershipAccessError({ status: 'ACTIVE', paidUntil }, now)).toBeNull();
+    // Oxirgi kun: Toshkent sanasi bo'yicha 0 kun qoldi (obuna bugun tugaydi).
     expect(subscriptionInfo(paidUntil, now)).toEqual({
       paid_until: '2026-12-01',
-      days_left: 1,
+      days_left: 0,
     });
     expect(subscriptionInfo(null, now)).toBeNull();
+  });
+
+  it('qolgan kunlar Toshkent sanalari bo‘yicha (soatiga qaramay)', () => {
+    const paidUntil = new Date('2026-12-15T18:59:59.999Z'); // 15.12.2026 23:59 Toshkent
+    // 12.12 00:10 Toshkent va 12.12 23:50 Toshkent — ikkalasida ham 3 kun.
+    expect(subscriptionDaysLeft(paidUntil, new Date('2026-12-11T19:10:00Z'))).toBe(3);
+    expect(subscriptionDaysLeft(paidUntil, new Date('2026-12-12T18:50:00Z'))).toBe(3);
+    // 14.12 23:30 Toshkent (UTC hali 14.12) — 1 kun; 15.12 00:30 Toshkent (UTC 14.12) — 0.
+    expect(subscriptionDaysLeft(paidUntil, new Date('2026-12-14T18:30:00Z'))).toBe(1);
+    expect(subscriptionDaysLeft(paidUntil, new Date('2026-12-14T19:30:00Z'))).toBe(0);
+    // O'tib ketgan — 0 (manfiy emas).
+    expect(subscriptionDaysLeft(paidUntil, new Date('2026-12-20T07:00:00Z'))).toBe(0);
   });
 });
 

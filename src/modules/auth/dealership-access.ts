@@ -66,15 +66,37 @@ export function assertDealershipAccess(
   if (err) throw err;
 }
 
-/** Ilovalarga: obuna tugash sanasi (YYYY-MM-DD, Toshkent) va qolgan kunlar. Muddatsiz bo'lsa `null`. */
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Toshkent kalendar kunining tartib raqami (1970-01-01 dan). */
+function tashkentDayNumber(d: Date): number {
+  return Math.floor((d.getTime() + TASHKENT_OFFSET_MS) / DAY_MS);
+}
+
+/**
+ * Obuna tugashiga necha kun qoldi — Toshkent sanalari bo'yicha: tugash kuni − bugun.
+ * 0 — oxirgi kun (obuna bugun 23:59 da tugaydi), 1 — ertaga, … O'tib ketgan bo'lsa ham 0.
+ */
+export function subscriptionDaysLeft(
+  paidUntil: Date,
+  now: Date = new Date(),
+): number {
+  return Math.max(0, tashkentDayNumber(paidUntil) - tashkentDayNumber(now));
+}
+
+/**
+ * Ilovalarga: obuna tugash sanasi (YYYY-MM-DD, Toshkent) va qolgan kunlar (`subscriptionDaysLeft`:
+ * oxirgi kuni 0). Muddatsiz bo'lsa `null`.
+ */
 export function subscriptionInfo(
   paidUntil: Date | null | undefined,
   now: Date = new Date(),
 ): { paid_until: string; days_left: number } | null {
   if (!paidUntil) return null;
   const [dd, mm, yyyy] = formatPaidUntil(paidUntil).split('.');
-  const days = Math.ceil(
-    (paidUntil.getTime() - now.getTime()) / (24 * 60 * 60 * 1000),
-  );
-  return { paid_until: `${yyyy}-${mm}-${dd}`, days_left: Math.max(0, days) };
+  return {
+    paid_until: `${yyyy}-${mm}-${dd}`,
+    days_left: subscriptionDaysLeft(paidUntil, now),
+  };
 }

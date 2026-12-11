@@ -39,6 +39,6 @@ Foyda hisobi: tannarx = "Mashina olingan narxi" nomli xarajat + qolgan xarajatla
 
 ## Zaxira nusxa
 
-`scripts/backup/` — PostgreSQL kunlik zaxirasi (pg_dump, shifrlash, Telegram). Sozlash: `scripts/backup/backup.env.example`.
+`scripts/backup/` — kunlik zaxira (pg_dump + rasmlar, GPG, Telegram), serverga `scripts/ops/install-ops.sh` o'rnatadi.
 
-Server va domenga qo'yish: **DEPLOY.md**.
+Deploy, zaxira va orqaga qaytarish — yagona manba: **DEPLOY.md**.

@@ -1,8 +1,17 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { parseDateString } from '../../common/helpers/tashkent-date.helper.js';
 import type { CreateExpenseDto } from './dto/create-expense.dto.js';
-import { isPurchaseExpenseTitle } from '../../common/helpers/staff-access.helper.js';
+import {
+  type Actor,
+  isPurchaseExpenseTitle,
+  PURCHASE_EXPENSE_TITLE,
+} from '../../common/helpers/staff-access.helper.js';
 import { formatExpense, type CarCostSums } from './cars-format.js';
 
 /** Mashina xarajatlari uchun vositalar (CarsService beradi). */
@@ -101,26 +110,80 @@ export async function addExpense(
   dealershipId: string,
   carId: string,
   dto: CreateExpenseDto,
+  actor?: Actor,
 ) {
   await assertCar(dealershipId, carId);
 
-  const expense = await prisma.carExpense.create({
-    data: {
-      dealershipId,
-      carId,
-      date: parseDateString(dto.date),
-      title: dto.title.trim(),
-      amount: BigInt(dto.amount),
-    },
+  const title = dto.title.trim();
+  // O-4: olingan narx bitta yozuv. Almashtirish — avval eskisini o'chirish (klientlar shunday qiladi), keyin yangisini qo'shish.
+  if (isPurchaseExpenseTitle(title)) {
+    const existing = await prisma.carExpense.findFirst({
+      where: {
+        dealershipId,
+        carId,
+        title: { equals: PURCHASE_EXPENSE_TITLE, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException({
+        code: 'PURCHASE_PRICE_EXISTS',
+        message:
+          'Olingan narx allaqachon kiritilgan. Oʻzgartirish uchun eskisini oʻchiring (faqat egasi).',
+      });
+    }
+  }
+
+  const expense = await prisma.$transaction(async (tx) => {
+    const row = await tx.carExpense.create({
+      data: {
+        dealershipId,
+        carId,
+        date: parseDateString(dto.date),
+        title,
+        amount: BigInt(dto.amount),
+        createdByUserId: actor?.userId ?? null,
+        createdByName: actor?.name ?? null,
+      },
+    });
+    await tx.auditLog.create({
+      data: expenseAudit('car.expense.add', dealershipId, row.id, actor, {
+        car_id: carId,
+        title,
+        amount: dto.amount,
+        date: dto.date,
+      }),
+    });
+    return row;
   });
 
   return formatExpense(expense);
+}
+
+function expenseAudit(
+  action: string,
+  dealershipId: string,
+  expenseId: string,
+  actor: Actor | undefined,
+  payload: Record<string, unknown>,
+): Prisma.AuditLogUncheckedCreateInput {
+  return {
+    dealershipId,
+    action,
+    entity: 'car_expense',
+    entityId: expenseId,
+    payload: {
+      by: actor ? { id: actor.userId, name: actor.name } : null,
+      ...payload,
+    } as Prisma.InputJsonValue,
+  };
 }
 
 export async function deleteExpense(
   prisma: PrismaService,
   dealershipId: string,
   expenseId: string,
+  actor?: Actor,
 ) {
   const expense = await prisma.carExpense.findFirst({
     where: { id: expenseId, dealershipId },
@@ -133,7 +196,17 @@ export async function deleteExpense(
     });
   }
 
-  await prisma.carExpense.delete({ where: { id: expenseId } });
+  await prisma.$transaction(async (tx) => {
+    await tx.carExpense.delete({ where: { id: expenseId } });
+    await tx.auditLog.create({
+      data: expenseAudit('car.expense.delete', dealershipId, expenseId, actor, {
+        car_id: expense.carId,
+        title: expense.title,
+        amount: Number(expense.amount),
+        added_by: expense.createdByName ?? null,
+      }),
+    });
+  });
 
   return { message: 'Xarajat o‘chirildi' };
 }

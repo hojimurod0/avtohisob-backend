@@ -82,7 +82,7 @@ describe('F3: ochiq qarz havolasi', () => {
     const res: any = await svc.getPublic(TOKEN);
     expect(Object.keys(res).sort()).toEqual(
       [
-        'buyer_name', 'car', 'dealership_name', 'down_payment', 'next_due', 'overdue',
+        'buyer_name', 'car', 'dealership_name', 'down_payment', 'down_payment_left', 'next_due', 'overdue',
         'paid_total', 'price', 'remaining', 'sale_date', 'schedule', 'updated_at',
       ].sort(),
     );

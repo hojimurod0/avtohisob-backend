@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { buildDueDates } from '../helpers/due-dates.js';
 import {
-  addMonthsClamped,
   diffInDays,
   formatDateString,
   getTashkentToday,
@@ -95,26 +95,19 @@ export class SaleSummaryService {
   }
 
   /**
-   * 6.2. To'lov jadvali sanalarini tuzish
+   * 6.2. To'lov jadvali sanalarini tuzish: har oy shartnomaning to'lov kuni bilan, oy oxiriga qisib
+   * (31.01 dagi sotuv → 28.02, 31.03, 30.04 …). Qoida — `helpers/due-dates.ts` (O-7).
    */
   buildScheduleDates(
     saleDateStr: string,
     firstDueDateStr: string | null | undefined,
     months: number,
   ): string[] {
-    const dates: string[] = [];
-    if (months <= 0) return dates;
-
-    const firstDue = firstDueDateStr
-      ? formatDateString(firstDueDateStr)
-      : addMonthsClamped(saleDateStr, 1);
-
-    for (let n = 1; n <= months; n++) {
-      const dueDate = addMonthsClamped(firstDue, n - 1);
-      dates.push(dueDate);
-    }
-
-    return dates;
+    return buildDueDates(
+      formatDateString(saleDateStr),
+      firstDueDateStr ? formatDateString(firstDueDateStr) : null,
+      months,
+    );
   }
 
   /**
@@ -176,20 +169,15 @@ export class SaleSummaryService {
 
     const saleDateStr = formatDateString(sale.saleDate);
 
-    // Boshlang'ich to'lov kamomadi oylik to'lovlardan oldin yopiladi.
-    const { fromInstallment, unpaidShortfall } = downPaymentShortfall(
+    // Boshlang'ich to'lov kamomadi (M-2): muddati yo'q, kechikkan emas. Oylik pul avval oylarni yopadi,
+    // kamomadga faqat barcha oylardan ortgani ketadi (pastda).
+    const shortfall = downPaymentShortfall(
       isPlan,
       downPayment,
       actualDownPayment,
       downPaid,
-      installmentPaid,
     );
-    let credit = installmentPaid - fromInstallment;
-
-    if (unpaidShortfall > 0 && today > saleDateStr) {
-      overdueAmount += unpaidShortfall;
-      firstOverdue = saleDateStr;
-    }
+    let credit = installmentPaid;
 
     const schedule: ScheduleItem[] = [];
     const dueDates = isPlan
@@ -254,6 +242,8 @@ export class SaleSummaryService {
       }
     }
 
+    const downPaymentLeft = Math.max(0, shortfall - credit);
+
     const overdueDays = firstOverdue
       ? Math.max(0, diffInDays(today, firstOverdue))
       : 0;
@@ -273,6 +263,7 @@ export class SaleSummaryService {
       progress,
       next: nextItem,
       schedule,
+      down_payment_left: downPaymentLeft,
     };
   }
 
@@ -291,34 +282,7 @@ export class SaleSummaryService {
     let amountToAllocate = newAmount;
     const allocations: PaymentAllocationItem[] = [];
 
-    // 1. Check if there is an unpaid down payment shortfall
-    const isPlan = String(sale.type).toLowerCase() === 'plan';
-    const downPayment = Number(sale.downPayment);
-    const actualDownPayment = readActualDownPayment(sale);
-
-    if (isPlan && actualDownPayment !== null) {
-      const { downPaid, installmentPaid } = sumActivePayments(payments);
-      const { unpaidShortfall } = downPaymentShortfall(
-        isPlan,
-        downPayment,
-        actualDownPayment,
-        downPaid,
-        installmentPaid,
-      );
-
-      if (unpaidShortfall > 0 && amountToAllocate > 0) {
-        const allocated = Math.min(amountToAllocate, unpaidShortfall);
-        amountToAllocate -= allocated;
-        allocations.push({
-          label: 'Boshlangʻich toʻlov qoldigʻi',
-          amount: allocated,
-          is_overdue: today > formatDateString(sale.saleDate),
-          is_fully_covered: allocated >= unpaidShortfall,
-        });
-      }
-    }
-
-    // 2. Allocate to schedule items with left > 0
+    // 1. Jadvaldagi oylar (qoldig'i borlari) ketma-ket.
     for (const item of currentSummary.schedule) {
       if (item.left > 0 && amountToAllocate > 0) {
         const allocated = Math.min(amountToAllocate, item.left);
@@ -335,6 +299,19 @@ export class SaleSummaryService {
           is_fully_covered: allocated >= item.left,
         });
       }
+    }
+
+    // 2. Boshlang'ich to'lov qoldig'i (M-2) — oxirida, hech qachon kechikkan emas.
+    const downLeft = currentSummary.down_payment_left;
+    if (downLeft > 0 && amountToAllocate > 0) {
+      const allocated = Math.min(amountToAllocate, downLeft);
+      amountToAllocate -= allocated;
+      allocations.push({
+        label: 'Boshlangʻich toʻlov qoldigʻi',
+        amount: allocated,
+        is_overdue: false,
+        is_fully_covered: allocated >= downLeft,
+      });
     }
 
     return allocations;

@@ -138,6 +138,14 @@ export class PaymentsService {
       });
     }
 
+    // M-1: bekor qilingan sotuvning to'lovlari tarix (qaytarilgan/ushlab qolingan shulardan hisoblanadi).
+    if (String(payment.sale?.status).toUpperCase() === 'CANCELLED') {
+      throw new ConflictException({
+        code: 'SALE_CANCELLED',
+        message: 'Sotuv bekor qilingan — uning toʻlovlarini oʻzgartirib boʻlmaydi',
+      });
+    }
+
     if (String(payment.kind).toUpperCase() !== 'INSTALLMENT') {
       throw new BadRequestException({
         code: 'CANNOT_VOID_INITIAL_PAYMENT',

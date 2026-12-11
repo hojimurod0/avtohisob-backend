@@ -28,6 +28,11 @@ export interface SaleSummary {
   progress: number;
   next: ScheduleItem | null;
   schedule: ScheduleItem[];
+  /**
+   * Boshlang'ich to'lovdan hali olinmagan qism (M-2). 0 dan katta bo'lsa boshlang'ich "qisman";
+   * qoldiqqa (`remaining`) kiradi, lekin kechikkan summa/kunlarga hech qachon kirmaydi.
+   */
+  down_payment_left: number;
 }
 
 export interface PaymentAllocationItem {

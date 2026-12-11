@@ -3,7 +3,7 @@
 # AvtoHisob — PostgreSQL bazasining kunlik zaxira nusxasini oladi va Telegram guruhga yuboradi.
 #
 # Ishlatilishi:  bash db-backup.sh   (repodagi nusxadan ishga tushiriladi — export-report.mjs shu yerdan topiladi)
-# Cron (har kuni 00:00): 0 0 * * * BACKUP_ENV_FILE=/etc/avtohisob/backup.env bash /var/www/avtohisob-backend/scripts/backup/db-backup.sh >> /var/log/avtohisob-backup.log 2>&1
+# Cron: qo'lda yozilmaydi — scripts/ops/install-ops.sh o'rnatadi (/etc/cron.d/avtohisob, 02:30, /opt/avtohisob-ops). Qo'llanma: DEPLOY.md §5.
 # Sinov (Telegram'ga yubormaydi, xabarlarni ekranga chiqaradi): DRY_RUN=1 bash db-backup.sh
 #
 # Sozlamalar BACKUP_ENV_FILE (standart: /etc/avtohisob/backup.env) faylidan o'qiladi —

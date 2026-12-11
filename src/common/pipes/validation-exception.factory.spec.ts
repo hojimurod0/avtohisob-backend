@@ -44,4 +44,11 @@ describe('validationExceptionFactory', () => {
       'Telefon raqami noto‘g‘ri (+998XXXXXXXXX formatida bo‘lishi kerak)',
     ]);
   });
+
+  it('O-6: noma’lum sotuv turi rad etiladi, "PLAN" kichik harfga o‘tadi', async () => {
+    const base = { car_id: 'c-1', buyer_name: 'Ali Valiyev', sale_date: '2026-10-30', price: 1000 };
+    const bad = await messagesOf(CreateSaleDto, { ...base, type: 'nasiya' });
+    expect(bad).toEqual(['Toʻlov turi cash yoki plan boʻlishi kerak']);
+    expect(await messagesOf(CreateSaleDto, { ...base, type: ' PLAN ', schedule: [{ due_date: '2026-11-30', amount: 500 }, { due_date: '2026-12-30', amount: 500 }] })).toEqual([]);
+  });
 });

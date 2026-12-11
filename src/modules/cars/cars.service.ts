@@ -489,11 +489,20 @@ export class CarsService {
     return getExpensesForCars(this.prisma, dealershipId, carIds);
   }
 
-  async addExpense(dealershipId: string, carId: string, dto: CreateExpenseDto) {
-    return addExpense(this.expensesContext, dealershipId, carId, dto);
+  async addExpense(
+    dealershipId: string,
+    carId: string,
+    dto: CreateExpenseDto,
+    actor?: Actor,
+  ) {
+    return addExpense(this.expensesContext, dealershipId, carId, dto, actor);
   }
 
-  async deleteExpense(dealershipId: string, expenseId: string) {
-    return deleteExpense(this.prisma, dealershipId, expenseId);
+  async deleteExpense(
+    dealershipId: string,
+    expenseId: string,
+    actor?: Actor,
+  ) {
+    return deleteExpense(this.prisma, dealershipId, expenseId, actor);
   }
 }

@@ -309,7 +309,7 @@ describe('SaleSummaryService (Unit Tests)', () => {
       expect(summary.is_overdue).toBe(true);
     });
 
-    it("Boshlang'ich to'lov kam berilganda (shortfall): Nasiya to'lovi avval shortfallni yopishi kerak", () => {
+    it("Boshlang'ich to'lov kam berilganda (M-2): kamomad 'qisman', kechikkan emas; oylik pul oyni yopadi", () => {
       const sale = {
         type: 'plan',
         saleDate: '2026-10-17',
@@ -328,9 +328,11 @@ describe('SaleSummaryService (Unit Tests)', () => {
         initialPayments,
         '2026-10-25',
       );
-      expect(summary1.overdue_amount).toBe(10000000);
-      expect(summary1.is_overdue).toBe(true);
-      expect(summary1.overdue_days).toBe(8);
+      expect(summary1.overdue_amount).toBe(0);
+      expect(summary1.is_overdue).toBe(false);
+      expect(summary1.overdue_days).toBe(0);
+      expect(summary1.down_payment_left).toBe(10000000);
+      expect(summary1.remaining).toBe(90000000);
 
       const paymentsWithInstallment = [
         { amount: 10000000, kind: 'down', isVoided: false, date: '2026-10-17' },
@@ -348,8 +350,19 @@ describe('SaleSummaryService (Unit Tests)', () => {
       );
       expect(summary2.is_overdue).toBe(false);
       expect(summary2.overdue_amount).toBe(0);
-      expect(summary2.schedule[0].covered).toBe(5000000);
+      expect(summary2.schedule[0].covered).toBe(15000000);
       expect(summary2.schedule[0].state).toBe('partial');
+      expect(summary2.down_payment_left).toBe(10000000);
+
+      // 1-oy muddati o'tdi, to'lanmagan qismi kechikadi — kamomad esa yo'q.
+      const summary3 = service.calculateSaleSummary(
+        sale,
+        paymentsWithInstallment,
+        '2026-11-20',
+      );
+      expect(summary3.overdue_amount).toBe(25000000);
+      expect(summary3.overdue_days).toBe(3);
+      expect(summary3.remaining).toBe(75000000);
     });
 
     it("To'liq yopilgan shartnoma (is_closed = true, progress = 1.0)", () => {
@@ -411,7 +424,7 @@ describe('SaleSummaryService (Unit Tests)', () => {
       expect(allocations[1].is_fully_covered).toBe(false);
     });
 
-    it("Boshlang'ich to'lov yetishmovchiligi bo'lsa, avval shortfall taqsimlanishi", () => {
+    it("Boshlang'ich to'lov qoldig'i (M-2) oylardan keyin taqsimlanadi va kechikkan emas", () => {
       const sale = {
         type: 'plan',
         saleDate: '2026-10-17',
@@ -426,20 +439,31 @@ describe('SaleSummaryService (Unit Tests)', () => {
         { amount: 15000000, kind: 'down', isVoided: false },
       ];
 
-      const allocations = service.previewPaymentAllocation(
+      const small = service.previewPaymentAllocation(
         sale,
         initialPayments,
         10000000,
         '2026-11-10',
       );
+      expect(small).toHaveLength(1);
+      expect(small[0].label).toBe('1-oy toʻlovi');
+      expect(small[0].amount).toBe(10000000);
+      expect(small[0].is_overdue).toBe(false);
+      expect(small[0].is_fully_covered).toBe(false);
 
-      expect(allocations).toHaveLength(2);
-      expect(allocations[0].label).toContain('Boshlang');
-      expect(allocations[0].amount).toBe(5000000);
-      expect(allocations[0].is_fully_covered).toBe(true);
-
-      expect(allocations[1].amount).toBe(5000000);
-      expect(allocations[1].is_fully_covered).toBe(false);
+      const all = service.previewPaymentAllocation(
+        sale,
+        initialPayments,
+        85000000,
+        '2027-03-01',
+      );
+      expect(all.map((a) => [a.amount, a.is_overdue])).toEqual([
+        [40000000, true],
+        [40000000, true],
+        [5000000, false],
+      ]);
+      expect(all[2].label).toContain('Boshlang');
+      expect(all[2].is_fully_covered).toBe(true);
     });
   });
 });

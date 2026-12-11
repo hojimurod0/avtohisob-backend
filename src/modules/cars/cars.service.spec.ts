@@ -86,7 +86,9 @@ describe('CarsService xarajatlar (tannarx)', () => {
         delete: vi.fn(),
         groupBy: vi.fn().mockResolvedValue([{ carId: 'car-1', _sum: { amount: 350n } }]),
       },
+      auditLog: { create: vi.fn() },
     };
+    prisma.$transaction = vi.fn(async (cb: any) => cb(prisma));
     return { service: new CarsService(prisma, {} as any), prisma, created };
   }
 
@@ -99,6 +101,42 @@ describe('CarsService xarajatlar (tannarx)', () => {
     });
     expect(prisma.carExpense.create).toHaveBeenCalled();
     expect(res).toMatchObject({ car_id: 'car-1', date: '2026-11-09', title: 'Mashina olingan narxi', amount: 6000 });
+  });
+
+  it('O-4: kim qo‘shgani yoziladi va auditga tushadi', async () => {
+    const { service, prisma } = expenseSetup();
+    await service.addExpense(
+      'd-1',
+      'car-1',
+      { date: '2026-11-09', title: 'Ta’mir', amount: 100 },
+      { userId: 'u-1', name: 'Xodim' } as any,
+    );
+    expect(prisma.carExpense.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ createdByUserId: 'u-1', createdByName: 'Xodim' }),
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'car.expense.add', entity: 'car_expense' }),
+    });
+  });
+
+  it('O-4: olingan narx ikkinchi marta qo‘shilsa 409, boshqa xarajat o‘tadi', async () => {
+    const { service, prisma } = expenseSetup();
+    prisma.carExpense.findFirst.mockResolvedValue({ id: 'old' });
+    await expect(
+      service.addExpense('d-1', 'car-1', { date: '2026-11-09', title: 'mashina olingan narxi', amount: 9000 }),
+    ).rejects.toThrow(ConflictException);
+    expect(prisma.carExpense.create).not.toHaveBeenCalled();
+    await service.addExpense('d-1', 'car-1', { date: '2026-11-09', title: 'Ta’mir', amount: 50 });
+    expect(prisma.carExpense.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('O-4: xarajat o‘chirilganda audit yoziladi', async () => {
+    const { service, prisma } = expenseSetup();
+    prisma.carExpense.findFirst.mockResolvedValue({ id: 'e-1', carId: 'car-1', title: 'Ta’mir', amount: 5n, createdByName: 'Xodim' });
+    await service.deleteExpense('d-1', 'e-1', { userId: 'o-1', name: 'Ega' } as any);
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'car.expense.delete' }),
+    });
   });
 
   it('mashinalar ro‘yxatida jami xarajat (total_expenses) bor', async () => {

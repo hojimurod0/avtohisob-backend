@@ -65,6 +65,17 @@ export function phoneIpKey(phone: string, ip: string): string {
   return `${phone}|${ip}`;
 }
 
+/**
+ * Raqamning barcha IP'lardagi telefon+IP hisoblarini o'chiradi (admin blokni olganda yoki PIN tiklaganda).
+ * IP bo'yicha hisoblar (`ipAttemptsMap`) tegilmaydi: ular boshqa raqamlarga hujumni ham cheklaydi.
+ */
+export function clearPhoneAttempts(phone: string) {
+  const prefix = phoneIpKey(phone, '');
+  for (const key of phoneAttemptsMap.keys()) {
+    if (key.startsWith(prefix)) phoneAttemptsMap.delete(key);
+  }
+}
+
 /** Hozir bloklangan bo'lsa — blok tugash payti (ms), aks holda `null`. */
 export function lockedUntilOf(
   map: Map<string, PhoneAttemptState>,

@@ -77,13 +77,35 @@ const PRICE_MESSAGE = 'Narx 0 yoki undan katta butun son (dollar) boʻlishi kera
 export const SUBSCRIPTION_MAX_MONTHS = 120;
 export const SUBSCRIPTION_MAX_PRICE = 10_000_000;
 
+const DAYS_MESSAGE = 'Kunlar soni 1 dan 366 gacha butun son boʻlishi kerak';
+const UNTIL_MESSAGE = 'until YYYY-MM-DD koʻrinishida boʻlishi kerak';
+
+/**
+ * Obuna muddati: aynan bittasi — `months` (1–120), `days` (sinov, 1–366) yoki `until` (qo'lda tugash sanasi).
+ * "Aynan bittasi" qoidasi va sana tekshiruvi serviceda (`resolveSubscription`) — 400 VALIDATION_ERROR.
+ */
 class SubscriptionFields {
-  @ApiProperty({ example: 12, minimum: 1, maximum: SUBSCRIPTION_MAX_MONTHS, description: 'Necha oy' })
+  @ApiPropertyOptional({ example: 12, minimum: 1, maximum: SUBSCRIPTION_MAX_MONTHS, description: 'Necha oy' })
+  @IsOptional()
   @Type(() => Number)
   @IsInt({ message: MONTHS_MESSAGE })
   @Min(1, { message: MONTHS_MESSAGE })
   @Max(SUBSCRIPTION_MAX_MONTHS, { message: MONTHS_MESSAGE })
-  months!: number;
+  months?: number;
+
+  @ApiPropertyOptional({ example: 7, minimum: 1, maximum: 366, description: 'Sinov: necha kun (bepul 1 hafta = 7)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: DAYS_MESSAGE })
+  @Min(1, { message: DAYS_MESSAGE })
+  @Max(366, { message: DAYS_MESSAGE })
+  days?: number;
+
+  @ApiPropertyOptional({ example: '2027-03-31', description: 'Qo\'lda: obuna shu kun oxirigacha (Toshkent), bugundan keyin' })
+  @IsOptional()
+  @IsString({ message: UNTIL_MESSAGE })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: UNTIL_MESSAGE })
+  until?: string;
 
   @ApiProperty({ example: 300, minimum: 0, description: 'Shu muddat uchun umumiy narx ($, butun son)' })
   @Type(() => Number)

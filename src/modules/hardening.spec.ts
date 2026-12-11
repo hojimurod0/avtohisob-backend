@@ -67,8 +67,9 @@ describe('Kunlik eslatmalar: push faqat bitta umumiy xabarda', () => {
 describe('Ikki marta bosish / bir vaqtdagi so‘rovlar', () => {
   it('sotuvni bir vaqtda ikkinchi marta bekor qilish — 409, to‘lovlar va mashinaga tegilmaydi', async () => {
     const tx: any = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
       sale: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-      payment: { updateMany: vi.fn() },
+      payment: { updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
       car: { update: vi.fn() },
       auditLog: { create: vi.fn() },
     };

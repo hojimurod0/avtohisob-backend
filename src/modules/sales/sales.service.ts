@@ -1,6 +1,5 @@
 import type { Actor } from '../../common/helpers/staff-access.helper.js';
 import {
-  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -17,6 +16,7 @@ import {
   migratePassportNotes,
 } from './sales-migrations.js';
 import { createSale } from './sales-create.js';
+import { cancelSale } from './sales-cancel.js';
 import {
   getPassportPhoto,
   updatePassport,
@@ -229,79 +229,34 @@ export class SalesService {
   }
 
   /**
-   * 5.2. POST /sales/:id/cancel (Owner only)
+   * 5.2. POST /sales/:id/cancel (Owner only). M-1: to'lovlar saqlanadi, qaytarilgan summa yoziladi
+   * (`sales-cancel.ts`).
    */
-  async cancelSale(dealershipId: string, id: string, reason: string) {
-    const sale = await this.prisma.sale.findFirst({
-      where: { id, dealershipId },
-    });
-
-    if (!sale) {
-      throw new NotFoundException({
-        code: 'SALE_NOT_FOUND',
-        message: 'Maʼlumot topilmadi',
-      });
-    }
-
-    if (String(sale.status).toUpperCase() === 'CANCELLED') {
-      throw new ConflictException({
-        code: 'SALE_ALREADY_CANCELLED',
-        message: 'Sotuv allaqachon bekor qilingan',
-      });
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      // 1. Cancel sale — shartli yozuv: bir vaqtda kelgan ikkinchi "bekor qilish" hech narsani o'zgartirmaydi.
-      const cancelled = await tx.sale.updateMany({
-        where: { id, dealershipId, status: { not: 'CANCELLED' } },
-        data: {
-          status: 'CANCELLED',
-          cancelledAt: new Date(),
-          // Bekor qilingan sotuvning ochiq qarz havolasi ham o'chadi (F3).
-          publicToken: null,
-          publicTokenAt: null,
-          passportPhoto: '',
-          passportPhotoBack: '',
-        },
-      });
-      if (cancelled.count === 0) {
-        throw new ConflictException({
-          code: 'SALE_ALREADY_CANCELLED',
-          message: 'Sotuv allaqachon bekor qilingan',
-        });
-      }
-
-      // 2. Void all payments
-      await tx.payment.updateMany({
-        where: { saleId: id, isVoided: false },
-        data: {
-          isVoided: true,
-          voidReason: `Sotuv bekor qilindi (${reason})`,
-          voidedAt: new Date(),
-        },
-      });
-
-      // 3. Return car to stock
-      await tx.car.update({
-        where: { id: sale.carId },
-        data: { status: 'STOCK' },
-      });
-
-      // 4. Audit log
-      await tx.auditLog.create({
-        data: {
-          dealershipId,
-          action: 'sale.cancel',
-          entity: 'sale',
-          entityId: id,
-          payload: { reason },
-        },
-      });
-    });
+  async cancelSale(
+    dealershipId: string,
+    id: string,
+    reason: string,
+    refundAmount?: number,
+    actor?: Actor,
+  ) {
+    const result = await cancelSale(
+      this.prisma,
+      dealershipId,
+      id,
+      { reason, refundAmount },
+      actor,
+    );
 
     await this.storage.remove(dealershipId, id);
 
-    return { message: 'Sotuv muvaffaqiyatli bekor qilindi' };
+    return {
+      message: 'Sotuv muvaffaqiyatli bekor qilindi',
+      paid: result.paid,
+      refund_amount: result.refund,
+      kept_amount: result.kept,
+      refund_date: result.refundDate,
+      legacy: result.legacy,
+    };
   }
 
   /**

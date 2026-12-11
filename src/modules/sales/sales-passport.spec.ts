@@ -107,12 +107,13 @@ describe('Vazifa 1 & 2: Pasport va PINFL validatsiyalari hamda Rasm yuklash', ()
         },
         $transaction: vi.fn(async (cb) => {
           return cb({
+            $queryRaw: vi.fn().mockResolvedValue([]),
             sale: {
               update: vi.fn(),
               updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             },
-            payment: { updateMany: vi.fn() },
-            car: { update: vi.fn() },
+            payment: { updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+            car: { update: vi.fn(), findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn() },
             auditLog: { create: vi.fn() },
           });
         }),

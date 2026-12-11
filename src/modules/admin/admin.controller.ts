@@ -84,7 +84,7 @@ export class AdminController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary:
-      'Yangi avtosalon va egasining akkaunti (telefon + 4 xonali PIN) + obuna: months (1–120), price ($). paid_until = bugun + months',
+      'Yangi avtosalon va egasining akkaunti (telefon + 4 xonali PIN) + obuna: aynan bittasi — months (1–120) | days (sinov) | until (YYYY-MM-DD), price ($, 0 mumkin)',
   })
   create(@Body() dto: AdminCreateDealershipDto, @Req() req: AdminRequest) {
     return this.admin.create(dto, actorOf(req));
@@ -106,7 +106,7 @@ export class AdminController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Obunani uzaytirish: months (1–120) va price ($): muddat hozirgi paid_until dan (o\'tgan bo\'lsa bugundan) qo\'shiladi',
+      'Obunani uzaytirish: aynan bittasi — months | days (sinov) | until (qo\'lda sana) va price ($): months/days hozirgi paid_until dan (o\'tgan bo\'lsa bugundan) qo\'shiladi',
   })
   extendSubscription(
     @Param('id') id: string,
@@ -126,6 +126,17 @@ export class AdminController {
     @Req() req: AdminRequest,
   ) {
     return this.admin.resetPassword(dealershipId(id), dto.password, actorOf(req));
+  }
+
+  @ApiBearerAuth()
+  @Post('dealerships/:id/unlock')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Egasining kirish blokini olish (ko\'p xato PIN): urinishlar hisobi va blok nolga. PIN o\'zgarmaydi, sessiyalar yopilmaydi',
+  })
+  unlockLogin(@Param('id') id: string, @Req() req: AdminRequest) {
+    return this.admin.unlockLogin(dealershipId(id), actorOf(req));
   }
 
   @ApiBearerAuth()

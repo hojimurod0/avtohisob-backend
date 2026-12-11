@@ -46,3 +46,60 @@ export function subscriptionEnd(
 export function tashkentYmd(date: Date): string {
   return new Date(date.getTime() + TASHKENT_OFFSET_MS).toISOString().slice(0, 10);
 }
+
+export const TRIAL_DAYS_MAX = 366;
+
+export type SubscriptionKind = 'trial' | 'months' | 'manual';
+
+export interface SubscriptionTermInput {
+  months?: number;
+  days?: number;
+  until?: string;
+}
+
+export interface ResolvedSubscription {
+  kind: SubscriptionKind;
+  months: number | null;
+  days: number | null;
+  /** Qo'lda kiritilgan tugash sanasi (`YYYY-MM-DD`), aks holda null. */
+  until: string | null;
+  paidUntil: Date;
+}
+
+/** Boshlanish: hozirgi `paidUntil` (hali o'tmagan bo'lsa) yoki hozir. */
+function baseOf(paidUntil: Date | null, now: Date): Date {
+  return paidUntil && paidUntil.getTime() > now.getTime() ? paidUntil : now;
+}
+
+/** Boshlanish kuni + `days` kun, shu kun oxirigacha (Toshkent). */
+export function subscriptionEndDays(paidUntil: Date | null, days: number, now: Date = new Date()): Date {
+  const [y, m, d] = tashkentYmd(baseOf(paidUntil, now)).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  return endOfTashkentDay(t.toISOString().slice(0, 10));
+}
+
+/**
+ * Muddat turi: aynan bittasi — `months` (oy), `days` (sinov, kun) yoki `until` (qo'lda tugash sanasi,
+ * Toshkent, bugundan keyin). Xato bo'lsa `Error(message)` tashlaydi.
+ */
+export function resolveSubscription(
+  input: SubscriptionTermInput,
+  paidUntil: Date | null,
+  now: Date = new Date(),
+): ResolvedSubscription {
+  const given = [input.months, input.days, input.until].filter((v) => v !== undefined && v !== null);
+  if (given.length !== 1) {
+    throw new Error('Muddat: aynan bittasini tanlang — oylar (months), kunlar (days) yoki sana (until)');
+  }
+  if (input.months != null) {
+    return { kind: 'months', months: input.months, days: null, until: null, paidUntil: subscriptionEnd(paidUntil, input.months, now) };
+  }
+  if (input.days != null) {
+    return { kind: 'trial', months: null, days: input.days, until: null, paidUntil: subscriptionEndDays(paidUntil, input.days, now) };
+  }
+  const until = String(input.until);
+  if (!isValidYmd(until)) throw new Error(`Bunday sana yoʻq: ${until}`);
+  if (until <= tashkentYmd(now)) throw new Error('Tugash sanasi bugundan keyin boʻlishi kerak');
+  if (until > tashkentYmd(subscriptionEnd(null, 120, now))) throw new Error('Tugash sanasi juda uzoq (ko‘pi bilan 120 oy)');
+  return { kind: 'manual', months: null, days: null, until, paidUntil: endOfTashkentDay(until) };
+}

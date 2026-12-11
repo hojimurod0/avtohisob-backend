@@ -117,6 +117,7 @@ export function formatExpense(e: CarExpense) {
     title: e.title,
     amount: Number(e.amount),
     created_at: e.createdAt,
+    created_by_name: e.createdByName ?? null,
   };
 }
 

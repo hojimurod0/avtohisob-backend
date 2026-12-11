@@ -7,12 +7,16 @@ import {
 import { Prisma, type Dealership } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { phoneAttemptsMap } from '../auth/auth-lockout.js';
+import {
+  clearPhoneAttempts,
+  MAX_FAILED_ATTEMPTS_PER_PHONE,
+} from '../auth/auth-lockout.js';
 import { isCrossPhoneConflict } from '../../common/helpers/staff-access.helper.js';
 import {
   endOfTashkentDay,
   isValidYmd,
-  subscriptionEnd,
+  resolveSubscription,
+  type ResolvedSubscription,
   tashkentYmd,
 } from './admin-dates.js';
 import { diskFreeBytes, uploadBytes } from './admin-storage.js';
@@ -63,6 +67,37 @@ function validationError(message: string) {
   return new BadRequestException({ code: 'VALIDATION_ERROR', message: [message] });
 }
 
+/** DTO'dagi muddat maydonlaridan (months | days | until) yakuniy obuna; xato — 400 VALIDATION_ERROR. */
+function resolveTerm(
+  dto: { months?: number; days?: number; until?: string },
+  before: Date | null,
+  now: Date,
+): ResolvedSubscription {
+  try {
+    return resolveSubscription(dto, before, now);
+  } catch (e) {
+    throw validationError((e as Error).message);
+  }
+}
+
+/** Saqlanadigan obuna ustunlari. */
+function subscriptionData(r: ResolvedSubscription, price: number, now: Date) {
+  return {
+    paidUntil: r.paidUntil,
+    subscriptionKind: r.kind,
+    subscriptionMonths: r.months,
+    subscriptionDays: r.days,
+    subscriptionUntil: r.until,
+    subscriptionPrice: price,
+    subscriptionAt: now,
+  };
+}
+
+/** Audit uchun obuna tavsifi. */
+function subscriptionAudit(r: ResolvedSubscription, price: number) {
+  return { kind: r.kind, months: r.months, days: r.days, until: r.until, price };
+}
+
 /** Holat filtri: bloklangan, obunasi tugagan (faol, lekin muddati o'tgan), faol. */
 export function statusWhere(
   status: AdminStatusFilter | undefined,
@@ -83,6 +118,25 @@ export function statusWhere(
   }
 }
 
+/**
+ * Egasining kirish bloki (raqam bo'yicha, barcha IP'lardan — xato PIN'lar): `locked_until` faqat blok hozir
+ * amalda bo'lsa. Blok tugagach bazada o'tgan vaqt va chegaradagi hisob qoladi (24 soatlik "unutish" uchun),
+ * lekin keyingi urinish hisobni 1 dan boshlaydi — shuning uchun bunday holatda `failed_attempts` 0.
+ */
+export function loginLockState(
+  d: { failedAttempts?: number | null; lockedUntil?: Date | null },
+  now: number,
+) {
+  const until = d.lockedUntil ? d.lockedUntil.getTime() : null;
+  const failed = d.failedAttempts ?? 0;
+  const windowOver =
+    until !== null && until <= now && failed >= MAX_FAILED_ATTEMPTS_PER_PHONE;
+  return {
+    locked_until: until !== null && until > now ? d.lockedUntil!.toISOString() : null,
+    failed_attempts: windowOver ? 0 : failed,
+  };
+}
+
 /** Qidiruv: salon nomi, egasi ismi yoki telefon raqami (kamida 3 ta raqam). */
 function searchWhere(search: string | undefined): Prisma.DealershipWhereInput {
   const q = (search ?? '').trim();
@@ -98,7 +152,7 @@ function searchWhere(search: string | undefined): Prisma.DealershipWhereInput {
 
 /**
  * Server egasining admin paneli: avtosalonlar (har biriga bitta egasi akkaunti — telefon + PIN),
- * blok, obuna muddati, PIN tiklash va umumiy statistika.
+ * blok, obuna muddati, PIN tiklash, kirish blokini olish va umumiy statistika.
  */
 @Injectable()
 export class AdminService {
@@ -114,8 +168,14 @@ export class AdminService {
       paid_until: d.paidUntil ? tashkentYmd(d.paidUntil) : null,
       created_at: d.createdAt.toISOString(),
       last_login_at: d.lastLoginAt ? d.lastLoginAt.toISOString() : null,
+      // Kirish bloki (xato PIN'lar): `locked_until` (ISO) faqat hozir bloklangan bo'lsa, aks holda null.
+      ...loginLockState(d, Date.now()),
       // A-1: oxirgi obuna (ochish yoki uzaytirish) — oylar, narx ($), qachon. Eski salonlarda null.
       subscription_months: d.subscriptionMonths ?? null,
+      // Tur: 'trial' (sinov, kunlar) | 'months' | 'manual' (qo'lda sana); eski salon — oylar bo'lsa 'months', aks holda null.
+      subscription_kind: d.subscriptionKind ?? (d.subscriptionMonths != null ? 'months' : null),
+      subscription_days: d.subscriptionDays ?? null,
+      subscription_until: d.subscriptionUntil ?? null,
       subscription_price: d.subscriptionPrice ?? null,
       subscription_at: d.subscriptionAt ? d.subscriptionAt.toISOString() : null,
       cars_count: d._count?.cars ?? 0,
@@ -235,7 +295,8 @@ export class AdminService {
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
     const now = new Date();
     // A-1: obuna bugundan (Toshkent) + `months` oy, shu kun oxirigacha.
-    const paidUntil = subscriptionEnd(null, dto.months, now);
+    const term = resolveTerm(dto, null, now);
+    const paidUntil = term.paidUntil;
     try {
       const created = await this.prisma.$transaction(async (tx) => {
         const d = await tx.dealership.create({
@@ -247,10 +308,7 @@ export class AdminService {
             role: 'OWNER',
             isActive: true,
             status: 'ACTIVE',
-            paidUntil,
-            subscriptionMonths: dto.months,
-            subscriptionPrice: dto.price,
-            subscriptionAt: now,
+            ...subscriptionData(term, dto.price, now),
           },
         });
         await this.audit(tx, d.id, 'ADMIN_CREATE', actor, {
@@ -258,8 +316,7 @@ export class AdminService {
           owner_name: d.ownerName,
           phone: d.phone,
           subscription: {
-            months: dto.months,
-            price: dto.price,
+            ...subscriptionAudit(term, dto.price),
             paid_until: tashkentYmd(paidUntil),
           },
         });
@@ -349,8 +406,8 @@ export class AdminService {
   }
 
   /**
-   * A-1: obunani uzaytirish — `months` oy hozirgi `paid_until` dan qo'shiladi (o'tib ketgan yoki
-   * cheklanmagan bo'lsa — bugundan). Narx va oy salonda saqlanadi va AuditLog'ga yoziladi.
+   * A-1: obunani uzaytirish — `months` oy (yoki `days` kun sinov) hozirgi `paid_until` dan qo'shiladi (o'tib ketgan yoki
+   * cheklanmagan bo'lsa — bugundan); `until` — qo'lda aniq sana. Narx va oy salonda saqlanadi va AuditLog'ga yoziladi.
    * Qator `FOR UPDATE` bilan qulflanadi: ikki parallel uzaytirish ikkalasi ham qo'shiladi (yo'qolmaydi).
    */
   async extendSubscription(
@@ -364,21 +421,16 @@ export class AdminService {
         SELECT paid_until FROM dealerships WHERE id = ${id} FOR UPDATE`;
       if (!rows.length) throw notFound();
       const before = rows[0].paid_until;
-      const paidUntil = subscriptionEnd(before, dto.months, now);
+      const term = resolveTerm(dto, before, now);
+      const paidUntil = term.paidUntil;
       const d = await tx.dealership.update({
         where: { id },
-        data: {
-          paidUntil,
-          subscriptionMonths: dto.months,
-          subscriptionPrice: dto.price,
-          subscriptionAt: now,
-        },
+        data: subscriptionData(term, dto.price, now),
         include: COUNTS,
       });
       await this.audit(tx, id, 'ADMIN_SUBSCRIPTION', actor, {
         subscription: {
-          months: dto.months,
-          price: dto.price,
+          ...subscriptionAudit(term, dto.price),
           from: before ? tashkentYmd(before) : null,
           to: tashkentYmd(paidUntil),
         },
@@ -409,6 +461,7 @@ export class AdminService {
           passwordChangedAt: now,
           failedAttempts: 0,
           lockedUntil: null,
+          lockCount: 0,
         },
       });
       await tx.refreshToken.updateMany({
@@ -418,9 +471,41 @@ export class AdminService {
       });
       await this.audit(tx, id, 'ADMIN_RESET_PIN', actor);
     });
-    for (const key of phoneAttemptsMap.keys()) {
-      if (key.startsWith(`${d.phone}|`)) phoneAttemptsMap.delete(key);
-    }
+    clearPhoneAttempts(d.phone);
+    return { ok: true };
+  }
+
+  /**
+   * Egasining kirish blokini olish (xato PIN urinishlari): raqam bo'yicha hisob, blok va bloklar soni
+   * (`lockCount` — keyingi blok yana 15 daqiqadan) nolga, xotiradagi telefon+IP hisoblari o'chiriladi.
+   * PIN o'zgarmaydi, sessiyalar yopilmaydi; xodimlar va IP bo'yicha hisoblarga tegilmaydi.
+   */
+  async unlockLogin(id: string, actor: AdminActor) {
+    const d = await this.prisma.dealership.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        phone: true,
+        failedAttempts: true,
+        lockedUntil: true,
+        lockCount: true,
+      },
+    });
+    if (!d) throw notFound();
+    const before = {
+      failed_attempts: d.failedAttempts,
+      locked_until: d.lockedUntil ? d.lockedUntil.toISOString() : null,
+      lock_count: d.lockCount,
+    };
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.dealership.update({
+        where: { id },
+        data: { failedAttempts: 0, lockedUntil: null, lockCount: 0 },
+      });
+      await this.audit(tx, id, 'ADMIN_UNLOCK_LOGIN', actor, { before });
+    });
+    clearPhoneAttempts(d.phone);
     return { ok: true };
   }
 

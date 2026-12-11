@@ -1,6 +1,13 @@
-import type { Actor } from '../../common/helpers/staff-access.helper.js';
-import { CurrentActor } from '../../common/decorators/staff-access.decorator.js';
-import { OwnerOnly } from '../../common/decorators/staff-access.decorator.js';
+import {
+  actorOf,
+  type AuthUser,
+  forbiddenForStaff,
+  isStaffUser,
+} from '../../common/helpers/staff-access.helper.js';
+import {
+  CurrentUser,
+  OwnerOnly,
+} from '../../common/decorators/staff-access.decorator.js';
 import {
   Body,
   Controller,
@@ -8,6 +15,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -35,6 +43,8 @@ import { CancelSaleDto } from './dto/cancel-sale.dto.js';
 import { GetSalesDto } from './dto/get-sales.dto.js';
 import { PaginatedSalesResponseDto } from './dto/sales-response.dto.js';
 import { UpdatePassportDto } from './dto/update-passport.dto.js';
+import { UpdateSaleDto } from './dto/update-sale.dto.js';
+import { SaleUpdateService } from './sales-update.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { MaintenanceGuard } from '../../common/guards/maintenance.guard.js';
@@ -48,7 +58,28 @@ const PASSPORT_UPLOAD = { limits: { fileSize: 8 * 1024 * 1024, files: 1 } };
 @ApiBearerAuth('JWT-auth')
 @Controller('sales')
 export class SalesController {
-  constructor(private readonly salesService: SalesService) {}
+  constructor(
+    private readonly salesService: SalesService,
+    private readonly saleUpdate: SaleUpdateService,
+  ) {}
+
+  @Roles('owner')
+  @OwnerOnly()
+  @Patch(':id')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Shartnomani tahrirlash (Faqat owner)',
+    description:
+      'Narx, boshlangʻich, muddat, birinchi sana, jadval, xaridor ismi va telefoni. Toʻlovlar saqlanadi, jadval va holat qayta hisoblanadi.',
+  })
+  async updateSale(
+    @CurrentDealershipId() dealershipId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateSaleDto,
+    @CurrentUser() user?: AuthUser,
+  ) {
+    return this.saleUpdate.updateSale(dealershipId, id, dto, actorOf(user));
+  }
 
   @Get()
   @ApiOperation({
@@ -101,9 +132,11 @@ export class SalesController {
   async createSale(
     @CurrentDealershipId() dealershipId: string,
     @Body() dto: CreateSaleDto,
-    @CurrentActor() actor?: Actor,
+    @CurrentUser() user?: AuthUser,
   ) {
-    return this.salesService.createSale(dealershipId, dto, actor);
+    // M-3: "avvalgi" sotuv (foyda hisobotiga va xabarlarga kirmaydi) — faqat egasi (POST /sales/legacy bilan bir xil).
+    if (dto.is_legacy && isStaffUser(user)) throw forbiddenForStaff();
+    return this.salesService.createSale(dealershipId, dto, actorOf(user));
   }
 
   @Get(':id')
@@ -128,8 +161,15 @@ export class SalesController {
     @CurrentDealershipId() dealershipId: string,
     @Param('id') id: string,
     @Body() dto: CancelSaleDto,
+    @CurrentUser() user?: AuthUser,
   ) {
-    return this.salesService.cancelSale(dealershipId, id, dto.reason);
+    return this.salesService.cancelSale(
+      dealershipId,
+      id,
+      dto.reason,
+      dto.refund_amount,
+      actorOf(user),
+    );
   }
 
   @Get(':id/report-text')

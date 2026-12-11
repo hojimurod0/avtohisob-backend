@@ -11,6 +11,7 @@ import {
   formatOverdueItem,
   getUzbekMonthName,
 } from '../../common/helpers/format.helper.js';
+import { loadProfitReport, type ProfitRange } from './profit-report.js';
 
 /** Oy hisobotidagi bitta qator: shu oyga tushgan to'lov. */
 type MonthReportRow = {
@@ -48,6 +49,7 @@ export class ReportsService {
       carsInStock,
       carsSoldThisMonth,
       carsSoldTotal,
+      todayRefunds,
     ] = await Promise.all([
       loadSalesWithPaymentTotals(this.prisma, dealershipId, ['ACTIVE']),
       this.prisma.payment.aggregate({
@@ -68,6 +70,17 @@ export class ReportsService {
       }),
       this.prisma.sale.count({
         where: { dealershipId, status: { in: ['ACTIVE', 'CLOSED'] } },
+      }),
+      // M-1: bugun bekor qilingan sotuvlarda mijozga qaytarilgan pul (kassadan chiqim).
+      this.prisma.sale.aggregate({
+        where: {
+          dealershipId,
+          status: 'CANCELLED',
+          refundDate: todayDateObj,
+          refundAmount: { gt: 0 },
+        },
+        _sum: { refundAmount: true },
+        _count: { _all: true },
       }),
     ]);
 
@@ -138,8 +151,11 @@ export class ReportsService {
       date: today,
       street_money: streetMoney,
       today: {
+        // Bugun qabul qilingan to'lovlar (ro'yxat bilan bir xil); qaytarilgani alohida.
         collected: todayCollected,
         count: todayAgg._count._all,
+        refunded: Number(todayRefunds._sum.refundAmount ?? 0),
+        refunds_count: todayRefunds._count._all,
       },
       this_month: {
         due: thisMonthDue,
@@ -281,5 +297,13 @@ export class ReportsService {
     }
 
     return rows.sort((a, b) => b.overdue_days - a.overdue_days);
+  }
+
+  /**
+   * BL-01. GET /reports/profit?from=&to= — davr foydasi, sof foyda va kassa (PostgreSQL agregatsiyasi,
+   * qoidalar `profit-report.ts` da).
+   */
+  async getProfitReport(dealershipId: string, range: ProfitRange) {
+    return loadProfitReport(this.prisma, dealershipId, range);
   }
 }

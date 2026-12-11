@@ -7,16 +7,29 @@ import { validate } from 'class-validator';
 import {
   endOfTashkentDay,
   isValidYmd,
+  resolveSubscription,
   subscriptionEnd,
+  subscriptionEndDays,
   tashkentYmd,
 } from './admin-dates.js';
 import {
   AdminCreateDealershipDto,
   AdminExtendSubscriptionDto,
 } from './dto/admin.dto.js';
+import { RequestMethod } from '@nestjs/common';
+import {
+  HTTP_CODE_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+} from '@nestjs/common/constants.js';
+import { AdminController } from './admin.controller.js';
 import { AdminGuard } from './admin.guard.js';
-import { AdminService, statusWhere } from './admin.service.js';
-import { phoneAttemptsMap } from '../auth/auth-lockout.js';
+import { AdminService, loginLockState, statusWhere } from './admin.service.js';
+import {
+  ipAttemptsMap,
+  MAX_FAILED_ATTEMPTS_PER_PHONE,
+  phoneAttemptsMap,
+} from '../auth/auth-lockout.js';
 
 const PASSWORD = 'AdminTest2026!';
 const HASH = bcrypt.hashSync(PASSWORD, 4);
@@ -290,6 +303,19 @@ describe('AdminService', () => {
     });
   });
 
+  it('yaratish: days → sinov (kind trial, narx 0); ikkita yoki yo‘q muddat — 400', async () => {
+    const { svc, tx, audit } = makeService(null);
+    const base = { dealership_name: 'Sinov', owner_name: 'V', phone: '+998907770011', password: '1234' };
+    const res = await svc.create({ ...base, days: 7, price: 0 } as any, actor);
+    const data = tx.dealership.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({ subscriptionKind: 'trial', subscriptionDays: 7, subscriptionMonths: null, subscriptionPrice: 0 });
+    expect(res).toMatchObject({ subscription_kind: 'trial', subscription_days: 7, subscription_months: null, subscription_price: 0 });
+    expect(audit[0].payload.subscription).toMatchObject({ kind: 'trial', days: 7, price: 0 });
+    expect(await code(svc.create({ ...base, months: 1, days: 7, price: 0 } as any, actor))).toBe('400 VALIDATION_ERROR');
+    expect(await code(svc.create({ ...base, price: 0 } as any, actor))).toBe('400 VALIDATION_ERROR');
+
+  });
+
   it('bloklash va obuna muddati — audit bilan; noto\'g\'ri sana 400', async () => {
     const { svc, audit, row } = makeService();
     const res = await svc.update(base.id, { status: 'blocked' }, actor);
@@ -316,6 +342,78 @@ describe('AdminService', () => {
     expect(
       await code(svc.resetPassword('0b6c2a5e-1111-4222-8333-000000000000', '1111', actor)),
     ).toBe('404 DEALERSHIP_NOT_FOUND');
+  });
+
+  it('yo\'q diler — kirish blokini olish 404, bazaga yozilmaydi', async () => {
+    const { svc, prisma, tx } = makeService();
+    expect(
+      await code(svc.unlockLogin('0b6c2a5e-1111-4222-8333-000000000000', actor)),
+    ).toBe('404 DEALERSHIP_NOT_FOUND');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.dealership.update).not.toHaveBeenCalled();
+  });
+
+  it('kirish blokini olish — hisob, blok va bloklar soni nolga; PIN va sessiyalar tegilmaydi; audit', async () => {
+    const lockedUntil = new Date(Date.now() + 24 * 3600 * 1000);
+    const { svc, tx, audit, row } = makeService({
+      ...base,
+      passwordHash: 'eski-xesh',
+      failedAttempts: MAX_FAILED_ATTEMPTS_PER_PHONE,
+      lockedUntil,
+      lockCount: 3,
+    });
+    expect(await svc.unlockLogin(base.id, actor)).toEqual({ ok: true });
+    expect(tx.dealership.update).toHaveBeenCalledTimes(1);
+    expect(tx.dealership.update).toHaveBeenCalledWith({
+      where: { id: base.id },
+      data: { failedAttempts: 0, lockedUntil: null, lockCount: 0 },
+    });
+    expect(row).toMatchObject({ failedAttempts: 0, lockedUntil: null, lockCount: 0 });
+    // PIN o'zgarmaydi, parol versiyasi yangilanmaydi, refresh tokenlar bekor qilinmaydi.
+    expect(row.passwordHash).toBe('eski-xesh');
+    expect(row.passwordChangedAt).toBeUndefined();
+    expect(tx.refreshToken.updateMany).not.toHaveBeenCalled();
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      dealershipId: base.id,
+      action: 'ADMIN_UNLOCK_LOGIN',
+      entity: 'dealership',
+      entityId: base.id,
+      payload: {
+        by: 'admin',
+        ip: '127.0.0.1',
+        before: {
+          failed_attempts: MAX_FAILED_ATTEMPTS_PER_PHONE,
+          locked_until: lockedUntil.toISOString(),
+          lock_count: 3,
+        },
+      },
+    });
+  });
+
+  it('kirish blokini olish — faqat shu raqamning telefon+IP hisoblari o\'chadi, IP hisoblari qoladi', async () => {
+    const { svc } = makeService();
+    const later = Date.now() + 60000;
+    const other = '+998909998877';
+    try {
+      phoneAttemptsMap.set(`${base.phone}|6.6.6.6`, { attempts: 5, lockedUntil: later });
+      phoneAttemptsMap.set(`${base.phone}|7.7.7.7`, { attempts: 2, firstAt: Date.now() });
+      phoneAttemptsMap.set(`${other}|6.6.6.6`, { attempts: 3, firstAt: Date.now() });
+      // Raqam boshqa raqamning boshi bo'lsa ham (`|` ajratuvchi) — tegilmaydi.
+      phoneAttemptsMap.set(`${base.phone}4|6.6.6.6`, { attempts: 1, firstAt: Date.now() });
+      ipAttemptsMap.set('6.6.6.6', { attempts: 20, lockedUntil: later });
+
+      await svc.unlockLogin(base.id, actor);
+
+      expect(phoneAttemptsMap.has(`${base.phone}|6.6.6.6`)).toBe(false);
+      expect(phoneAttemptsMap.has(`${base.phone}|7.7.7.7`)).toBe(false);
+      expect(phoneAttemptsMap.get(`${other}|6.6.6.6`)?.attempts).toBe(3);
+      expect(phoneAttemptsMap.get(`${base.phone}4|6.6.6.6`)?.attempts).toBe(1);
+      expect(ipAttemptsMap.get('6.6.6.6')).toEqual({ attempts: 20, lockedUntil: later });
+    } finally {
+      phoneAttemptsMap.clear();
+      ipAttemptsMap.clear();
+    }
   });
 
   it('PIN tiklash — parol versiyasi yangilanadi, refresh tokenlar bekor, xotiradagi blok olinadi', async () => {
@@ -413,7 +511,7 @@ describe('A-1: obuna oyi va narxi', () => {
     const ok = { dealership_name: 'Salon', phone: '+998901234567', password: '1234' };
     expect(await errs(AdminCreateDealershipDto, { ...ok, months: 12, price: 300 })).toEqual([]);
     expect(await errs(AdminCreateDealershipDto, { ...ok, months: '6', price: '0' })).toEqual([]);
-    expect(await errs(AdminCreateDealershipDto, ok)).toEqual(['months', 'price']);
+    expect(await errs(AdminCreateDealershipDto, ok)).toEqual(['price']);
     expect(await errs(AdminCreateDealershipDto, { ...ok, months: 0, price: -1 })).toEqual([
       'months',
       'price',
@@ -485,6 +583,47 @@ describe('A-1: obuna oyi va narxi', () => {
     expect(missing.tx.dealership.update).not.toHaveBeenCalled();
   });
 
+  it('muddat turlari: days (sinov) / until (qo‘lda) / months — aynan bittasi', () => {
+    const now = new Date('2026-12-10T05:00:00Z'); // Toshkent 2026-12-10
+    const trial = resolveSubscription({ days: 7 }, null, now);
+    expect(trial).toMatchObject({ kind: 'trial', days: 7, months: null });
+    expect(tashkentYmd(trial.paidUntil)).toBe('2026-12-17');
+    // hali tugamagan obuna ustiga qo'shiladi, o'tgan bo'lsa bugundan
+    expect(tashkentYmd(subscriptionEndDays(endOfTashkentDay('2026-12-30'), 7, now))).toBe('2027-01-06');
+    expect(tashkentYmd(subscriptionEndDays(endOfTashkentDay('2026-01-01'), 7, now))).toBe('2026-12-17');
+    const manual = resolveSubscription({ until: '2027-03-31' }, null, now);
+    expect(manual).toMatchObject({ kind: 'manual', until: '2027-03-31' });
+    expect(manual.paidUntil.getTime()).toBe(endOfTashkentDay('2027-03-31').getTime());
+    expect(resolveSubscription({ months: 1 }, null, now).kind).toBe('months');
+    const bad = (i: any) => () => resolveSubscription(i, null, now);
+    expect(bad({})).toThrow();
+    expect(bad({ months: 1, days: 7 })).toThrow();
+    expect(bad({ days: 7, until: '2027-03-31' })).toThrow();
+    expect(bad({ until: '2026-12-10' })).toThrow(/bugundan keyin/); // bugun — kelajak emas
+    expect(bad({ until: '2026-12-09' })).toThrow();
+    expect(bad({ until: '2027-02-30' })).toThrow(/Bunday sana/);
+    expect(bad({ until: '2099-01-01' })).toThrow(/uzoq/);
+  });
+
+  it('DTO: days/until tekshiruvi', async () => {
+    const errs = async (body: any) =>
+      (await validate(plainToInstance(AdminExtendSubscriptionDto, body))).map((e) => e.property).sort();
+    expect(await errs({ days: 7, price: 0 })).toEqual([]);
+    expect(await errs({ until: '2027-03-31', price: 50 })).toEqual([]);
+    expect(await errs({ days: 0, price: 0 })).toEqual(['days']);
+    expect(await errs({ days: 367, price: 0 })).toEqual(['days']);
+    expect(await errs({ until: '31.03.2027', price: 0 })).toEqual(['until']);
+  });
+
+  it('uzaytirish: until → qo‘lda; noto‘g‘ri sana — 400', async () => {
+    const e = extendService(null);
+    const r = await e.svc.extendSubscription('d-1', { until: '2099-01-01', price: 5 } as any, actor).catch((x) => x);
+    expect(r.response?.code).toBe('VALIDATION_ERROR');
+    const manual = await e.svc.extendSubscription('d-1', { until: tashkentYmd(subscriptionEnd(null, 2)), price: 50 } as any, actor);
+    expect(manual).toMatchObject({ subscription_kind: 'manual', subscription_price: 50, subscription_until: manual.paid_until });
+    expect(e.audit[0].payload.subscription).toMatchObject({ kind: 'manual', until: manual.paid_until });
+  });
+
   it('eski salon (obuna maydonlari null) — javobda null, buzilmaydi', async () => {
     const prisma: any = {
       dealership: { count: vi.fn(async () => 1), findMany: vi.fn(async () => [
@@ -498,8 +637,93 @@ describe('A-1: obuna oyi va narxi', () => {
     const res = await new AdminService(prisma).list({} as any);
     expect(res.items[0]).toMatchObject({
       subscription_months: null,
+      subscription_kind: null,
       subscription_price: null,
       subscription_at: null,
     });
+  });
+});
+
+describe('Kirish bloki: admin javobida va blokni olish yo‘li', () => {
+  const NOW = Date.parse('2026-12-10T09:00:00Z');
+  const MAX = MAX_FAILED_ATTEMPTS_PER_PHONE;
+
+  it('loginLockState: locked_until faqat blok amalda bo‘lsa; tugagan blokdan keyin hisob 0', () => {
+    const future = new Date(NOW + 3600_000);
+    expect(loginLockState({ failedAttempts: MAX, lockedUntil: future }, NOW)).toEqual({
+      locked_until: future.toISOString(),
+      failed_attempts: MAX,
+    });
+    // Blok tugagan: bazada o'tgan vaqt va chegaradagi hisob qoladi, lekin bu blok emas.
+    expect(
+      loginLockState({ failedAttempts: MAX, lockedUntil: new Date(NOW - 1000) }, NOW),
+    ).toEqual({ locked_until: null, failed_attempts: 0 });
+    // Blokdan keyingi yangi oynadagi urinishlar ko'rinadi.
+    expect(
+      loginLockState({ failedAttempts: 4, lockedUntil: new Date(NOW - 1000) }, NOW),
+    ).toEqual({ locked_until: null, failed_attempts: 4 });
+    expect(loginLockState({ failedAttempts: 7, lockedUntil: null }, NOW)).toEqual({
+      locked_until: null,
+      failed_attempts: 7,
+    });
+    expect(loginLockState({}, NOW)).toEqual({ locked_until: null, failed_attempts: 0 });
+  });
+
+  it('ro‘yxat javobida locked_until va failed_attempts', async () => {
+    const future = new Date(Date.now() + 15 * 60_000);
+    const row = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      name: 'Salon ' + id,
+      ownerName: null,
+      phone: '+99890000000' + id.slice(-1),
+      status: 'ACTIVE',
+      paidUntil: null,
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      lastLoginAt: null,
+      ...extra,
+    });
+    const prisma: any = {
+      dealership: {
+        count: vi.fn(async () => 2),
+        findMany: vi.fn(async () => [
+          row('d-1', { failedAttempts: MAX, lockedUntil: future, lockCount: 1 }),
+          row('d-2', { failedAttempts: 2, lockedUntil: null, lockCount: 0 }),
+        ]),
+      },
+      car: { groupBy: vi.fn(async () => []) },
+      sale: { groupBy: vi.fn(async () => []) },
+      staff: { groupBy: vi.fn(async () => []) },
+    };
+    const res = await new AdminService(prisma).list({} as any);
+    expect(res.items.map((i: any) => [i.id, i.locked_until, i.failed_attempts])).toEqual([
+      ['d-1', future.toISOString(), MAX],
+      ['d-2', null, 2],
+    ]);
+  });
+
+  it('POST /admin/dealerships/:id/unlock — 200, admin guard, ID tekshiruvi (noto‘g‘ri ID — 404)', async () => {
+    const handler = AdminController.prototype.unlockLogin;
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe('dealerships/:id/unlock');
+    expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.POST);
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, handler)).toBe(200);
+    // Guard butun controllerga qo'yilgan (reset-password bilan bir xil).
+    expect(Reflect.getMetadata('__guards__', AdminController)).toContain(AdminGuard);
+
+    const admin: any = { unlockLogin: vi.fn(async () => ({ ok: true })) };
+    const ctrl = new AdminController({} as any, admin);
+    const req: any = { admin: { sub: 'admin' }, ip: '::ffff:1.2.3.4' };
+    const id = '0b6c2a5e-1111-4222-8333-444455556666';
+    expect(await ctrl.unlockLogin(id.toUpperCase(), req)).toEqual({ ok: true });
+    expect(admin.unlockLogin).toHaveBeenCalledWith(id, { login: 'admin', ip: '1.2.3.4' });
+
+    let err: any;
+    try {
+      await ctrl.unlockLogin('../stats', req);
+    } catch (e) {
+      err = e;
+    }
+    expect(err?.getStatus?.()).toBe(404);
+    expect(err?.response?.code).toBe('DEALERSHIP_NOT_FOUND');
+    expect(admin.unlockLogin).toHaveBeenCalledTimes(1);
   });
 });

@@ -44,6 +44,13 @@ export class SaleSummaryItemDto {
 
   @ApiProperty({ example: 0 })
   overdue_days!: number;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'Boshlangʻich toʻlovdan hali olinmagan qism ("qisman"). Qoldiqqa kiradi, kechikkanga kirmaydi.',
+  })
+  down_payment_left!: number;
 }
 
 export class SaleItemDto {

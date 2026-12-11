@@ -11,6 +11,7 @@ import {
   type formatPaymentItem,
 } from '../../common/helpers/format.helper.js';
 import { formatDateString } from '../../common/helpers/tashkent-date.helper.js';
+import { cancelledSummary, formatCancel } from './sales-cancel.js';
 import type { GetSalesDto } from './dto/get-sales.dto.js';
 
 /** API javobiga chiqadigan sotuv: mashina va (bo'lsa) jadval bilan birga. */
@@ -57,9 +58,12 @@ export function prevOwnerSnapshot(car: {
 
 export function formatSale(
   sale: FormattableSale,
-  summary: SaleSummary,
+  rawSummary: SaleSummary,
   payments?: FormattedPayment[],
 ) {
+  // M-1: bekor qilingan sotuvda qoldiq/kechikish yo'q; qaytarilgan va ushlab qolingan — `cancel` blokida.
+  const cancel = formatCancel(sale, rawSummary.paid);
+  const summary = cancel ? cancelledSummary(rawSummary) : rawSummary;
   return {
     id: sale.id,
     car_id: sale.carId,
@@ -116,6 +120,7 @@ export function formatSale(
         }
       : null,
     created_at: sale.createdAt,
+    cancel,
     summary,
     ...(payments !== undefined ? { payments } : {}),
   };

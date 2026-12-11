@@ -3,6 +3,7 @@ import { IsCalendarDate } from '../../../common/decorators/calendar-date.decorat
 import {
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -12,7 +13,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsMoney } from '../../../common/decorators/money.decorator.js';
 
 export class ScheduleRowDto {
@@ -79,7 +80,12 @@ export class CreateSaleDto {
     description: 'Toʻlov turi: cash yoki plan',
   })
   @IsNotEmpty({ message: 'Toʻlov turi kiritilishi shart' })
-  @IsString()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsIn(['cash', 'plan'], {
+    message: 'Toʻlov turi cash yoki plan boʻlishi kerak',
+  })
   type!: 'cash' | 'plan';
 
   @ApiProperty({
@@ -160,7 +166,8 @@ export class CreateSaleDto {
 
   @ApiPropertyOptional({
     example: true,
-    description: 'Avvalgi (2023-yildan oldin sotilgan) mashina belgisi',
+    description:
+      'Avvalgi (ilovadan oldin sotilgan) mashina belgisi. Faqat salon egasi; xodim tokeni bilan 403 FORBIDDEN_FOR_STAFF',
     required: false,
   })
   @IsOptional()
