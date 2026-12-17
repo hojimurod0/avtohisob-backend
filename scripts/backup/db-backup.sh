@@ -402,11 +402,18 @@ log "Telegram'ga muvaffaqiyatli yuborildi."
 #    zaxira fayllari o'chiriladi, ishlab chiqarish ma'lumotlariga tegilmaydi).
 # ---------------------------------------------------------------------------
 log "Eski zaxira fayllari tozalanmoqda (oxirgi ${RETENTION_COUNT} tasi saqlanadi)..."
-# shellcheck disable=SC2012
-ls -1t "${BACKUP_DIR}"/hisobot_*.gpg "${BACKUP_DIR}"/backup_*.gpg 2>/dev/null | tail -n +$((RETENTION_COUNT + 1)) | while read -r old_file; do
-  log "O'chirilmoqda: $old_file"
-  shred -u "$old_file"
-done
+# Faqat mavjud fayllar ro'yxatga olinadi: masalan, eski backup_*.gpg qolmagan bo'lsa, ls'ga
+# ochilmagan glob berilib, u exit=2 qaytarardi va pipefail skriptni to'xtatardi.
+shopt -s nullglob
+old_backups=("${BACKUP_DIR}"/hisobot_*.gpg "${BACKUP_DIR}"/backup_*.gpg)
+shopt -u nullglob
+if (( ${#old_backups[@]} > RETENTION_COUNT )); then
+  # shellcheck disable=SC2012
+  ls -1t -- "${old_backups[@]}" | tail -n +$((RETENTION_COUNT + 1)) | while read -r old_file; do
+    log "O'chirilmoqda: $old_file"
+    shred -u "$old_file"
+  done
+fi
 
 DURATION=$(( $(date +%s) - START_TS ))
 log "=== Zaxira yakunlandi: ${BASENAME} (${DURATION}s) ==="
